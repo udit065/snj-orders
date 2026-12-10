@@ -1,0 +1,48 @@
+# SNJ Orders: notes for Claude
+
+SN Jain Industries makes hosiery and innerwear. Its books live in **Tally Prime**. This repo is the
+product that lets SNJ staff, distributors, cutters (fabricators) and packers see and update their
+work without phoning the office or opening Tally.
+
+The owner, Sidharth, is not a full-time developer (some MERN). Explain decisions in plain language,
+and say what a choice costs in money, time or risk.
+
+## Hard rules (a hook in `.claude/hooks/guard.py` enforces the first three)
+
+1. **Tally company "Test" only.** Read and write only the Tally company `Test` (capital T).
+   The real company is `SN JAIN INDUSTRIES PVT LTD - (26-27)`. Never point `company` or
+   `write_company` at it. Switching needs the accountant's check and Sidharth's written go-ahead.
+2. **No secrets in chat, code or commits.** `.env`, `bridge/config.ini`, `BRIDGE_TOKEN`,
+   `MONGODB_URI`, `SESSION_SECRET`, `STAFF_LOGINS` are never read aloud, printed or committed.
+   Check a setting exists without showing it (`test -n "$X"`).
+3. **`mern` is the live site.** Render deploys branch `mern` (folder `mern/`) to
+   https://snj-orders-mern.onrender.com. Work on a `claude/*` branch and open a PR into `mern`.
+4. **Never open Tally's port to the internet.** The bridge runs on the Tally server and only
+   makes outgoing HTTPS calls.
+5. **One order-writer per company.** A competitor's Frappe system also talks to SNJ's Tally.
+   Only one system may create orders in a given company.
+
+## Layout
+
+| Folder | What | Tests |
+|---|---|---|
+| `bridge/` | Python, standard library only. Runs every 3 min as a Windows task on the Tally server (tallyprimecloud.in, TallyPrime 7, port 9565). Reads orders/accounts, writes Sales Orders into `Test` when `allow_writes = yes`. | `python3 -m pytest -q tests` |
+| `mern/server/` | Express 5 + Mongoose 9, MongoDB Atlas M0 (db `snj`). Staff screens, distributor portal API, `/api/sync` for the bridge. | `npm test` in `mern/server` (needs `fastdl.mongodb.org` reachable for mongodb-memory-server) |
+| `mern/client/` | React 19 + Vite 8 + React Router 7. Staff app and distributor portal (Hindi switch, PWA icon). | browser check: `.claude/skills/browser-qa` |
+| `web/` | The first, Python (FastAPI) view-only site. Superseded by `mern/`; keep only while it is still useful. | `tests/test_end_to_end.py` |
+
+Tally gotchas: Tally answers **zero rows** when asked for a field it doesn't know, so the bridge
+falls back to shorter field lists. A `python bridge.py` on a laptop cannot reach Tally; it runs on
+the server. `python bridge.py --check-accounts` prints a summary and sends nothing.
+
+## How we build here
+
+Follow `.claude/skills/product-workflow` for any feature bigger than a one-line fix. In short:
+users first, then a written spec, then design, then small PRs with tests, then a real-browser check,
+then review. Use the subagents in `.claude/agents/` for the review steps when the work is big.
+
+- Small PRs into `mern`, one feature each, with tests. Never claim something works without running it.
+- UI: phones first (distributors and floor staff use cheap Android phones on slow data), Hindi and
+  English, big tap targets, numbers in Indian format (₹4,82,560, lakh/crore). No generic AI look.
+- Prefer boring, maintained tools. Don't add a dependency to save ten lines.
+- Challenge a weak idea, with a better option, before building it.
