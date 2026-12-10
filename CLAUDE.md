@@ -41,6 +41,19 @@ Follow `.claude/skills/product-workflow` for any feature bigger than a one-line 
 users first, then a written spec, then design, then small PRs with tests, then a real-browser check,
 then review. Use the subagents in `.claude/agents/` for the review steps when the work is big.
 
+### Which skill when
+
+| Job | Use |
+|---|---|
+| The overall process for a feature | `product-workflow` (ours). It is the outer loop; the skills below plug into its steps. |
+| Plans, TDD, debugging a bug, finishing a branch | `superpowers` (brainstorming, writing-plans, test-driven-development, systematic-debugging). Inside steps 2, 5, 7. |
+| Behaviour: no silent assumptions, no over-engineering, no drive-by edits | `andrej-karpathy-skills` (karpathy-guidelines). Always. |
+| Staff app and distributor portal screens | `frontend-design`, then `web-design-guidelines` to audit, then the `ux-reviewer` agent. |
+| React code quality and speed | `react-best-practices`, `composition-patterns` (Vercel). Skip the Next.js/server-component rules: this is Vite + Express. |
+| Speed, accessibility on slow phones | `web-quality-skills` (performance, core-web-vitals, accessibility). |
+| A public marketing page (company site, catalogue landing) | `taste-skill` (design-taste-frontend). **Not** for app screens: its rules (one section per screen, hero photos) are for websites, not dashboards and forms. |
+| Checking it really works | `browser-qa` (ours) with the Playwright MCP. |
+
 - Small PRs into `mern`, one feature each, with tests. Never claim something works without running it.
 - UI: phones first (distributors and floor staff use cheap Android phones on slow data), Hindi and
   English, big tap targets, numbers in Indian format (₹4,82,560, lakh/crore). No generic AI look.

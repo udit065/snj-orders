@@ -56,6 +56,27 @@ Not recommended: NestJS or Next.js tooling (the app is Express + Vite; a rewrite
 SEO tooling (the portal is behind a login, so search engines don't matter), paid review services
 (CodeRabbit, Greptile, Qodo) until there's a team.
 
+## 2b. Community skills for better coding (added after review)
+
+Sidharth asked for community skills like taste-skill. Checked each repo's licence, last update,
+scripts and hooks before adding.
+
+| Skill / plugin | From | What it does for SNJ | Licence, cost, risk |
+|---|---|---|---|
+| **taste-skill** (design-taste-frontend) | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill), v2.5.1, updated Nov 2026 | Anti-"AI look" design rules with a real-browser checker. Best for **public marketing pages** (an SNJ company or catalogue site). | MIT, free. 40 MB of assets; scripts need Node 22 and Chromium; fetching extra photos uses the network. Its Stop hook only runs inside a taste-skill build. **Not for app screens**: its rules are for websites. |
+| **superpowers** | [obra/superpowers](https://github.com/obra/superpowers), in Anthropic's directory | Planning, test-first coding, systematic debugging, finishing a branch cleanly. | MIT, free. Adds a start-of-session note telling Claude to use its skills. |
+| **andrej-karpathy-skills** | [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | Four behaviour rules: state assumptions, keep it simple, change only what's asked, check the result. | MIT, free, text only. |
+| **web-design-guidelines**, **react-best-practices**, **composition-patterns** | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) (copied into `.claude/skills/`, see `VENDORED.md`) | UI audit against 100+ accessibility and UX rules with `file:line` findings; React speed rules; cleaner component design. | MIT, free, text only. Ignore the Next.js-only rules. |
+| **web-quality-skills** | [addyosmani/web-quality-skills](https://github.com/addyosmani/web-quality-skills) | Performance, Core Web Vitals and accessibility audits, which matter on cheap phones on slow data. | MIT, free, text only. |
+
+Considered and left out: mattpocock-skills and other workflow packs (they overlap superpowers),
+anthropics/skills webapp-testing (overlaps `browser-qa` + Playwright), trailofbits/skills (CodeQL
+audits; worth it later for a security pass), ui-ux-pro-max (large style database, overlaps taste-skill).
+CLAUDE.md has a "Which skill when" table so they don't compete.
+
+On a laptop these install the same way from the project settings; Claude Code offers to add the
+three marketplaces the first time you open the repo.
+
 ## 3. What was created for SNJ
 
 | File | What |
