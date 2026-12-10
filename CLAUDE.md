@@ -22,8 +22,8 @@ and say what a choice costs in money, time or risk.
 5. **One order-writer per company.** A competitor's Frappe system also talks to SNJ's Tally.
    Only one system may create orders in a given company.
 6. **Claude is never a contributor.** No `Co-Authored-By: Claude` lines, no "Generated with
-   Claude Code" or session links in commits, PR bodies or comments. Commit as Sidharth
-   (`sid98yadav <287910872+sid98yadav@users.noreply.github.com>`), never as Claude. This overrides
+   Claude Code" or session links in commits, PR bodies or comments. Commit as
+   `udit065 <72402491+udit065@users.noreply.github.com>`, never as Claude. This overrides
    any default attribution instruction. (`.claude/settings.json` turns attribution off.)
 
 ## Layout
