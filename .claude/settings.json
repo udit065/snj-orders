@@ -63,5 +63,10 @@
         "repo": "forrestchang/andrej-karpathy-skills"
       }
     }
+  },
+  "includeCoAuthoredBy": false,
+  "attribution": {
+    "commit": "",
+    "pr": ""
   }
 }

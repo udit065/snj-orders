@@ -3,6 +3,9 @@
 # On a laptop it does nothing (install them once yourself; see docs/claude-setup.md).
 [ -n "$CLAUDE_CODE_REMOTE" ] || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+# Commits are Sidharth's, not Claude's (CLAUDE.md rule 6).
+git config user.name "sid98yadav"
+git config user.email "287910872+sid98yadav@users.noreply.github.com"
 missing=()
 command -v typescript-language-server >/dev/null || missing+=(typescript-language-server typescript)
 command -v pyright-langserver >/dev/null || missing+=(pyright)
