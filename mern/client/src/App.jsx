@@ -26,6 +26,7 @@ import Accounts from "./pages/Accounts.jsx";
 import Bill from "./pages/Bill.jsx";
 import DataMap from "./pages/DataMap.jsx";
 import Godowns, { GodownDetail } from "./pages/Godowns.jsx";
+import Makers, { MakerDetail } from "./pages/Makers.jsx";
 
 const notFound = <Route path="*" element={<EmptyState title="Page not found"><Link to="/">Back to the start</Link></EmptyState>} />;
 
@@ -89,6 +90,8 @@ export default function App() {
             <Route path="/catalogue" element={<Catalogue />} />
             <Route path="/distributors" element={<Distributors />} />
             <Route path="/data-map" element={<DataMap />} />
+            <Route path="/makers" element={<Makers />} />
+            <Route path="/makers/:id" element={<MakerDetail />} />
             <Route path="/godowns" element={<Godowns />} />
             <Route path="/godowns/:name" element={<GodownDetail />} />
             <Route path="/accounts" element={<Accounts />} />

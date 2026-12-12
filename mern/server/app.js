@@ -7,6 +7,7 @@ const db = require("./db");
 const { staffRoutes, bridgeRoutes, bridgeHints } = require("./changes");
 const datamap = require("./datamap");
 const production = require("./production");
+const makers = require("./makers");
 const { STATUS_LABEL, withProgress, statusOf, groupByItem, listOrders, refreshProgress } = require("./orders");
 const portal = require("./portal");
 const notices = require("./notices");
@@ -118,6 +119,7 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
   app.use("/api", accounts.routes({ requireLogin, requireStaff }));
   app.use("/api", datamap.routes({ requireLogin, requireStaff }));
   app.use("/api", production.routes({ requireLogin, requireStaff }));
+  app.use("/api", makers.routes({ requireLogin, requireStaff }));
   app.use("/api", staffRoutes({ requireLogin, requireStaff }));
 
   app.use("/api", (req, res) => res.status(404).json({ detail: "Page not found." }));
