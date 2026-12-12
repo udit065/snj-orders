@@ -440,3 +440,25 @@ input[type="date"] { min-width: 140px; }
 .flow-legend { display: flex; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line-2); }
 .flow-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 .order-card .oc-meta .flowbar { width: 90px; height: 8px; margin-right: 8px; }
+.lr-box { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 6px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.lr-box .alert { flex-basis: 100%; }
+/* Distributor bottom tabs on phones */
+.bottom-tabs, .more-sheet { display: none; }
+@media (max-width: 760px) {
+  .has-tabs .topbar .nav { display: none; }
+  .has-tabs .topbar-inner { padding-bottom: 8px; }
+  .has-tabs .content { padding-bottom: 88px; }
+  .bottom-tabs { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    background: var(--surface); border-top: 1px solid var(--line); padding: 4px 2px calc(4px + env(safe-area-inset-bottom)); }
+  .bottom-tabs a, .bottom-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; justify-content: center;
+    font: inherit; font-size: 11.5px; font-weight: 500; color: var(--ink-2); background: none; border: 0; border-radius: 10px; text-decoration: none; cursor: pointer; }
+  .bottom-tabs .bt-icon { font-size: 20px; line-height: 1; }
+  .bottom-tabs .on { color: var(--brand); background: var(--brand-soft); }
+  .more-sheet { display: block; position: fixed; inset: 0; z-index: 24; }
+  .scrim-plain { position: absolute; inset: 0; background: rgba(15, 23, 42, .3); }
+  .more-list { position: absolute; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); background: var(--surface);
+    border-radius: 14px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.2); display: grid; }
+  .more-list a { padding: 14px 14px; font-size: 16px; font-weight: 500; color: var(--ink); border-radius: 10px; }
+  .more-list a.on { background: var(--brand-soft); color: var(--brand); }
+}
+@media print { .bottom-tabs, .more-sheet { display: none !important; } }

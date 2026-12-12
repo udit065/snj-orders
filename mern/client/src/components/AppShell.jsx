@@ -21,6 +21,14 @@ const MAKER_NAV = [
   { to: "/", label: "Home", end: true },
   { to: "/hisab", label: "Hisab" },
 ];
+// On phones distributors get the four main places at the bottom, within thumb reach;
+// the rest sit under "More".
+const DISTRIBUTOR_TABS = [
+  { to: "/", label: "Home", icon: "⌂", end: true },
+  { to: "/my/orders", label: "Orders", icon: "☰" },
+  { to: "/send-order", label: "Send order", icon: "＋" },
+  { to: "/account", label: "Account", icon: "₹" },
+];
 const DISTRIBUTOR_NAV = [
   { to: "/", label: "Home", end: true },
   { to: "/news", label: "What's new" },
@@ -96,7 +104,7 @@ export default function AppShell({ user, syncedAt, onSignOut, children }) {
   if (!distributor && !maker) return <StaffShell user={user} syncedAt={syncedAt} onSignOut={onSignOut}>{children}</StaffShell>;
   const nav = maker ? MAKER_NAV : DISTRIBUTOR_NAV;
   return (
-    <div className="shell">
+    <div className={`shell ${distributor ? "has-tabs" : ""}`}>
       <header className="topbar">
         <div className="topbar-inner">
           <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>{maker ? t("Maker") : t("Distributor")}</span></NavLink>
@@ -114,6 +122,36 @@ export default function AppShell({ user, syncedAt, onSignOut, children }) {
       </header>
       {!maker && <SyncBar syncedAt={syncedAt} t={t} />}
       <main className="content">{children}</main>
+      {distributor && <BottomTabs t={t} />}
     </div>
+  );
+}
+
+function BottomTabs({ t }) {
+  const [more, setMore] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => { setMore(false); }, [pathname]);
+  const tabPaths = DISTRIBUTOR_TABS.map((x) => x.to);
+  const rest = DISTRIBUTOR_NAV.filter((n) => !tabPaths.includes(n.to));
+  const inRest = rest.some((n) => pathname.startsWith(n.to));
+  return (
+    <>
+      {more && <div className="more-sheet" role="dialog" aria-label={t("More")}>
+        <div className="scrim-plain" onClick={() => setMore(false)} />
+        <nav className="more-list">
+          {rest.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? "on" : "")}>{t(n.label)}</NavLink>)}
+        </nav>
+      </div>}
+      <nav className="bottom-tabs" aria-label={t("Menu")}>
+        {DISTRIBUTOR_TABS.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive && !more ? "on" : "")}>
+            <span className="bt-icon" aria-hidden="true">{n.icon}</span>{t(n.label)}
+          </NavLink>
+        ))}
+        <button type="button" className={more || inRest ? "on" : ""} aria-expanded={more} onClick={() => setMore(!more)}>
+          <span className="bt-icon" aria-hidden="true">⋯</span>{t("More")}
+        </button>
+      </nav>
+    </>
   );
 }

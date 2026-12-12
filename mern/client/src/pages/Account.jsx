@@ -176,14 +176,14 @@ function Bills({ q }) {
           { key: "amount", label: t("Amount ₹"), align: "right", render: (b) => inr(b.amount) },
           { key: "pending", label: t("To pay ₹"), align: "right", render: (b) => (b.pending > 0 ? inr(b.pending) : "—") },
           { key: "due_date", label: t("Due"), render: (b) => (b.pending > 0 ? niceDate(b.due_date) : "—"), className: (b) => `nowrap ${b.days_late ? "late" : ""}` },
-          { key: "ship", label: t("Transport"), render: (b) => (b.ship ? [b.ship.shipped_by, b.ship.lr_no && `LR ${b.ship.lr_no}`].filter(Boolean).join(" · ") : "—") },
+          { key: "ship", label: t("Transport"), render: (b) => (b.ship || b.has_lr ? [b.ship?.shipped_by, b.ship?.lr_no && `LR ${b.ship.lr_no}`, b.has_lr && `📄 ${t("LR copy")}`].filter(Boolean).join(" · ") : "—") },
           { key: "state", label: t("Status"), render: (b) => <Badge tone={b.days_late ? "bad" : BILL_TONE[b.state]}>{b.days_late ? t("{n} days late", { n: b.days_late }) : t(BILL_STATE[b.state])}</Badge> },
         ]}
         mobileCard={(b) => (
           <div className="order-card">
             <span><Link to={`/bill/${b.id}`}>{b.number}</Link></span>
             <span><Badge tone={b.days_late ? "bad" : BILL_TONE[b.state]}>{b.days_late ? t("{n} days late", { n: b.days_late }) : t(BILL_STATE[b.state])}</Badge></span>
-            <span className="oc-meta">{niceDate(b.date)}{b.pending > 0 && <> · {t("due")} {niceDate(b.due_date)}</>}{b.ship?.lr_no && ` · LR ${b.ship.lr_no}`}</span>
+            <span className="oc-meta">{niceDate(b.date)}{b.pending > 0 && <> · {t("due")} {niceDate(b.due_date)}</>}{b.ship?.lr_no && ` · LR ${b.ship.lr_no}`}{b.has_lr && ` · 📄 ${t("LR copy")}`}</span>
             <span className="oc-amount">{rs(b.pending > 0 ? b.pending : b.amount)}</span>
           </div>
         )}
