@@ -5,6 +5,7 @@ const express = require("express");
 const cookieSession = require("cookie-session");
 const db = require("./db");
 const { staffRoutes, bridgeRoutes, bridgeHints } = require("./changes");
+const datamap = require("./datamap");
 const { STATUS_LABEL, withProgress, statusOf, groupByItem, listOrders, refreshProgress } = require("./orders");
 const portal = require("./portal");
 const notices = require("./notices");
@@ -108,10 +109,12 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
 
   app.use("/api/bridge", bridgeRoutes({ requireBridge }));
   app.use("/api/bridge", accounts.bridgeRoutes({ requireBridge }));
+  app.use("/api/bridge", datamap.bridgeRoutes({ requireBridge }));
   app.use("/api", portal.routes({ requireLogin, requireStaff }));
   app.use("/api", notices.routes({ requireLogin, requireStaff }));
   app.use("/api", news.routes({ requireLogin, requireStaff }));
   app.use("/api", accounts.routes({ requireLogin, requireStaff }));
+  app.use("/api", datamap.routes({ requireLogin, requireStaff }));
   app.use("/api", staffRoutes({ requireLogin, requireStaff }));
 
   app.use("/api", (req, res) => res.status(404).json({ detail: "Page not found." }));

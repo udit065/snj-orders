@@ -62,6 +62,8 @@ class Handler(BaseHTTPRequestHandler):
             out = open(os.path.join(HERE, "voucher_types.xml"), encoding="utf-8").read()
         elif REJECT_RICH and "Narration" in body:
             out = "<ENVELOPE></ENVELOPE>"
+        elif '$$Date:"' not in body:
+            out = "<ENVELOPE></ENVELOPE>"  # a list this sample company doesn't have
         else:
             lo, hi = re.findall(r'\$\$Date:"(\d{8})"', body)
             out = vouchers_between(lo, hi)

@@ -7,6 +7,7 @@ outgoing connections to the website, so no port is opened on the server.
     python bridge.py            # keep doing rounds every few minutes
     python bridge.py --dry-run  # read Tally and print a summary, send nothing
     python bridge.py --check-accounts  # read balances, bills and vouchers; print a summary, send nothing
+    python bridge.py --survey   # what Tally holds for the data map (items, godowns, job work); send nothing
 
 A full copy of SNJ's books takes ~12 minutes to read, longer than a remote
 session reliably stays connected. So it is sent a month at a time, with the
@@ -29,6 +30,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402
+import survey  # noqa: E402
 import tally  # noqa: E402
 import writer  # noqa: E402
 
@@ -68,6 +70,9 @@ def load_config(path):
         "read_accounts": s.getboolean("read_accounts", True),
         "accounts_every_minutes": s.getint("accounts_every_minutes", 30),
         "accounts_from": s.get("accounts_from", "").strip(),
+        # Once a day: what the company holds (items, godowns, job work, BOM), for the data map.
+        "read_survey": s.getboolean("read_survey", True),
+        "survey_days": s.getint("survey_days", 90),
         "state_file": os.path.join(os.path.dirname(os.path.abspath(path)), "state.json"),
     }
 
@@ -230,6 +235,28 @@ def write_orders(cfg):
         ok, error, _ = writer.send_once(cfg["tally_url"], xml, cfg["timeout"])
         bridge_call(cfg, f"changes/{cid}", {"status": "done"} if ok else {"status": "failed", "error": error})
         log.info("Order %s for %s: %s", order["order_no"], order["party"], "written into Tally" if ok else error)
+
+
+# --- survey: what the company holds, for the data map (read only, no amounts) -----
+
+def read_survey(cfg):
+    return survey.read(lambda xml: tally.post(cfg["tally_url"], xml, cfg["timeout"]), cfg["company"], cfg["survey_days"])
+
+
+def send_survey(cfg, state):
+    """Once a day, and straight away after the company changes (state starts empty then)."""
+    if not cfg["company"]:
+        return  # never survey "whichever company is open": it could be the real one
+    if time.time() - state.get("survey_at", 0) < 24 * 3600:
+        return
+    # Marked before reading, so a slow or failed read isn't repeated every round; it waits a day.
+    state["survey_at"] = time.time()
+    save_state(cfg, state)
+    started = time.monotonic()
+    s = read_survey(cfg)
+    bridge_call(cfg, "survey", s)
+    log.info("Sent the data-map survey (%d items, %d godowns) in %.0f s", len(s["items"]), len(s["godowns"]),
+             time.monotonic() - started)
 
 
 # --- accounts: balances, open bills, invoices, payments (read only) ---------------
@@ -402,6 +429,12 @@ def run_round(cfg, minutes=None):
             except (tally.TallyError, OSError, ValueError) as e:
                 log.error("%s failed: %s", step.__name__.replace("_", " ").capitalize(), e)
 
+    if cfg.get("read_survey"):
+        try:
+            send_survey(cfg, state)
+        except (tally.TallyError, OSError, ValueError) as e:
+            log.error("Survey failed: %s", e)
+
     if cfg.get("read_accounts"):
         budget = started + (minutes if minutes is not None else 60) * 60
         try:
@@ -527,6 +560,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--quick", action="store_true", help="with --dry-run: only the last few days")
     ap.add_argument("--check-accounts", action="store_true", help="read balances, bills and vouchers; send nothing")
+    ap.add_argument("--survey", action="store_true", help="what Tally holds for the data map; send nothing")
     args = ap.parse_args()
     # Logging starts first, so a broken config.ini shows up in bridge.log (pythonw has no window).
     setup_logging(os.path.dirname(os.path.abspath(args.config)))
@@ -538,6 +572,14 @@ def main():
     if args.check_accounts:
         try:
             check_accounts(cfg)
+        except tally.TallyError as e:
+            sys.exit(f"Problem: {e}")
+        return
+    if args.survey:
+        try:
+            started = time.monotonic()
+            print("\n".join(survey.summary(read_survey(cfg))))
+            print(f"Took {time.monotonic() - started:.0f} s. Nothing was sent.")
         except tally.TallyError as e:
             sys.exit(f"Problem: {e}")
         return
