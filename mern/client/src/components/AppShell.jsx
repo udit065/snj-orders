@@ -1,22 +1,21 @@
+import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import ProductionTabs, { PRODUCTION_PATHS } from "./ProductionTabs.jsx";
 import { niceTime } from "../format.js";
 import { useLang, useT } from "../i18n.jsx";
 
-const STAFF_NAV = [
-  { to: "/orders/sales", label: "Sales" },
-  { to: "/orders/purchase", label: "Purchases" },
-  { to: "/new-order", label: "New order" },
-  { to: "/entries", label: "Entries" },
-  { to: "/photo-orders", label: "Requests" },
-  { to: "/accounts", label: "Accounts" },
-  { to: "/payments", label: "Payments" },
-  { to: "/claims", label: "Claims" },
-  { to: "/news", label: "News" },
-  { to: "/catalogue", label: "Catalogue" },
-  { to: "/distributors", label: "Distributors" },
-  { to: "/challans", label: "Production", also: PRODUCTION_PATHS },
-  { to: "/data-map", label: "Data map" },
+// Staff have many screens, so they get a grouped sidebar (a drawer on phones).
+const STAFF_GROUPS = [
+  { label: "Orders", links: [
+    { to: "/orders/sales", label: "Sales" }, { to: "/orders/purchase", label: "Purchases" },
+    { to: "/new-order", label: "New order" }, { to: "/entries", label: "Entries" }, { to: "/photo-orders", label: "Order requests" }] },
+  { label: "Production", links: [
+    { to: "/challans", label: "Job work" }, { to: "/lots", label: "Lots" }, { to: "/makers", label: "Makers" },
+    { to: "/godowns", label: "Who holds what" }, { to: "/scorecard", label: "Scorecard" }] },
+  { label: "Money", links: [
+    { to: "/accounts", label: "Accounts" }, { to: "/payments", label: "Payments" }, { to: "/claims", label: "Claims" }] },
+  { label: "Distributors", links: [
+    { to: "/distributors", label: "Logins" }, { to: "/news", label: "News" }, { to: "/catalogue", label: "Catalogue" }] },
+  { label: "Setup", links: [{ to: "/data-map", label: "Data map" }] },
 ];
 const MAKER_NAV = [
   { to: "/", label: "Home", end: true },
@@ -33,38 +32,88 @@ const DISTRIBUTOR_NAV = [
   { to: "/catalogue", label: "Catalogue" },
 ];
 
+function SyncBar({ syncedAt, t }) {
+  return (
+    <div className="syncbar">
+      <span className="dot" aria-hidden="true" /> {t("Copied from Tally")} {syncedAt ? niceTime(syncedAt) : t("never")}
+      <span className="muted"> · {t("updates every few minutes")}</span>
+    </div>
+  );
+}
+
+function StaffShell({ user, syncedAt, onSignOut, children }) {
+  const t = useT();
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  return (
+    <div className={`staff-shell ${open ? "menu-open" : ""}`}>
+      <header className="mobilebar">
+        <button className="menu-btn" aria-label="Open menu" aria-expanded={open} aria-controls="sidebar" onClick={() => setOpen(true)}>
+          <span /><span /><span />
+        </button>
+        <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>Orders</span></NavLink>
+      </header>
+      <div className="scrim" aria-hidden="true" onClick={() => setOpen(false)} />
+      <aside className="sidebar" id="sidebar">
+        <div className="side-head">
+          <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>Orders</span></NavLink>
+          <button className="icon-btn side-close" aria-label="Close menu" onClick={() => setOpen(false)}>×</button>
+        </div>
+        <nav className="side-nav" aria-label="Main">
+          {STAFF_GROUPS.map((g) => (
+            <div key={g.label} className="side-group">
+              <div className="side-label">{g.label}</div>
+              {g.links.map((n) => <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? "on" : "")}>{n.label}</NavLink>)}
+            </div>
+          ))}
+        </nav>
+        <div className="side-user">
+          <span className="avatar" aria-hidden="true">{(user.name || "?")[0].toUpperCase()}</span>
+          <span className="user-name">{user.name}</span>
+          <button className="link-btn" onClick={onSignOut}>Sign out</button>
+        </div>
+      </aside>
+      <div className="staff-main">
+        <SyncBar syncedAt={syncedAt} t={t} />
+        <main className="content">{children}</main>
+      </div>
+    </div>
+  );
+}
+
 export default function AppShell({ user, syncedAt, onSignOut, children }) {
   const distributor = user.role === "distributor";
   const maker = user.role === "maker";
-  const nav = maker ? MAKER_NAV : distributor ? DISTRIBUTOR_NAV : STAFF_NAV;
   const t = useT();
   const { lang, setLang } = useLang();
-  const { pathname } = useLocation();
-  const production = !maker && !distributor && PRODUCTION_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  const inProduction = (n) => n.also && production;
+  if (!distributor && !maker) return <StaffShell user={user} syncedAt={syncedAt} onSignOut={onSignOut}>{children}</StaffShell>;
+  const nav = maker ? MAKER_NAV : DISTRIBUTOR_NAV;
   return (
     <div className="shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>{maker ? t("Maker") : distributor ? t("Distributor") : "Orders"}</span></NavLink>
+          <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>{maker ? t("Maker") : t("Distributor")}</span></NavLink>
           <nav className="nav">
-            {nav.map((n) => <NavLink key={n.to} to={n.to} end={n.end}
-              className={({ isActive }) => (isActive || inProduction(n) ? "on" : "")}>{t(n.label)}</NavLink>)}
+            {nav.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? "on" : "")}>{t(n.label)}</NavLink>)}
           </nav>
           <div className="user">
             <span className="avatar" aria-hidden="true">{(user.name || "?")[0].toUpperCase()}</span>
             <span className="user-name">{user.name}</span>
-            {(distributor || maker) && <button className="lang-btn" onClick={() => setLang(lang === "hi" ? "en" : "hi")}
-                                    aria-label="Language / भाषा">{lang === "hi" ? "English" : "हिंदी"}</button>}
+            <button className="lang-btn" onClick={() => setLang(lang === "hi" ? "en" : "hi")}
+                    aria-label="Language / भाषा">{lang === "hi" ? "English" : "हिंदी"}</button>
             <button className="link-btn" onClick={onSignOut}>{t("Sign out")}</button>
           </div>
         </div>
       </header>
-      {!maker && <div className="syncbar">
-        <span className="dot" aria-hidden="true" /> {t("Copied from Tally")} {syncedAt ? niceTime(syncedAt) : t("never")}
-        <span className="muted"> · {t("updates every few minutes")}</span>
-      </div>}
-      <main className="content">{production && <ProductionTabs />}{children}</main>
+      {!maker && <SyncBar syncedAt={syncedAt} t={t} />}
+      <main className="content">{children}</main>
     </div>
   );
 }
