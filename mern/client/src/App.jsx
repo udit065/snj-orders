@@ -25,6 +25,7 @@ import Account from "./pages/Account.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Bill from "./pages/Bill.jsx";
 import DataMap from "./pages/DataMap.jsx";
+import Godowns, { GodownDetail } from "./pages/Godowns.jsx";
 
 const notFound = <Route path="*" element={<EmptyState title="Page not found"><Link to="/">Back to the start</Link></EmptyState>} />;
 
@@ -88,6 +89,8 @@ export default function App() {
             <Route path="/catalogue" element={<Catalogue />} />
             <Route path="/distributors" element={<Distributors />} />
             <Route path="/data-map" element={<DataMap />} />
+            <Route path="/godowns" element={<Godowns />} />
+            <Route path="/godowns/:name" element={<GodownDetail />} />
             <Route path="/accounts" element={<Accounts />} />
             <Route path="/account" element={<Account />} />
             <Route path="/bill/:id" element={<Bill />} />

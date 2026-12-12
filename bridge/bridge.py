@@ -30,6 +30,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402
+import production  # noqa: E402
 import survey  # noqa: E402
 import tally  # noqa: E402
 import writer  # noqa: E402
@@ -72,6 +73,9 @@ def load_config(path):
         "accounts_from": s.get("accounts_from", "").strip(),
         # Once a day: what the company holds (items, godowns, job work, BOM), for the data map.
         "read_survey": s.getboolean("read_survey", True),
+        # Production vouchers (cutting, job work, stitching, packing): what each godown/maker holds.
+        "read_production": s.getboolean("read_production", True),
+        "production_from": s.get("production_from", "").strip(),
         "survey_days": s.getint("survey_days", 90),
         "state_file": os.path.join(os.path.dirname(os.path.abspath(path)), "state.json"),
     }
@@ -259,6 +263,64 @@ def send_survey(cfg, state):
              time.monotonic() - started)
 
 
+# --- production: goods moving between godowns (read only) ------------------------
+
+_prod_variants = list(production.FETCH_VARIANTS)
+
+
+def read_production_chunk(cfg, types, start, stop):
+    global _prod_variants
+    base, names = types
+    vouchers = []
+    for variant in _prod_variants:
+        root = tally.post(cfg["tally_url"], production.vouchers_request(names, start, stop, cfg["company"], variant),
+                          cfg["timeout"])
+        vouchers = production.parse_vouchers(root, base)
+        if vouchers:
+            if len(_prod_variants) > 1:
+                log.info("Tally answers the '%s' production field list; using it from now on", variant)
+                _prod_variants = [variant]
+            break
+    return vouchers
+
+
+def sync_production(cfg, state, types, deadline):
+    """The last few days every round; every voucher since the start of the financial year a
+    month at a time, carried on over rounds; and the item masters' opening stock by godown."""
+    pr = state.setdefault("production", {})
+    names = production.step_types(types[0])
+    if not names:
+        return
+    types = (types[0], names)
+    today = dt.date.today()
+    first = (dt.date.fromisoformat(cfg["production_from"]) if cfg["production_from"] else production.fy_start(today))
+    if not pr.get("next") and pr.get("last_full", "") < today.isoformat() and (
+            not pr.get("last_full") or dt.datetime.now().hour >= cfg["full_sync_hour"]):
+        pr["next"] = first.isoformat()
+        rows = production.parse_openings(tally.post(cfg["tally_url"], production.openings_request(cfg["company"]),
+                                                    cfg["timeout"]))
+        bridge_call(cfg, "openings", {"from": first.isoformat(), "rows": rows})
+        log.info("Starting a full copy of production from %s (%d opening stock lines)", first, len(rows))
+    start = today - dt.timedelta(days=cfg["quick_days_back"])
+    recent = read_production_chunk(cfg, types, start, today)
+    if recent:
+        bridge_call(cfg, "production", {"from": start.isoformat(), "to": today.isoformat(), "vouchers": recent})
+    while pr.get("next") and time.monotonic() < deadline:
+        s = dt.date.fromisoformat(pr["next"])
+        if s > today:
+            pr.pop("next")
+            pr["last_full"] = today.isoformat()
+            log.info("Full copy of production finished")
+            break
+        e = min(s + dt.timedelta(days=cfg["days_per_request"] - 1), today)
+        vouchers = read_production_chunk(cfg, types, s, e)
+        bridge_call(cfg, "production", {"from": s.isoformat(), "to": e.isoformat(), "vouchers": vouchers})
+        log.info("Production full copy: %s..%s done (%d vouchers)", s, e, len(vouchers))
+        pr["next"] = (e + dt.timedelta(days=1)).isoformat()
+        save_state(cfg, state)
+    save_state(cfg, state)
+
+
 # --- accounts: balances, open bills, invoices, payments (read only) ---------------
 
 _acct_variants = list(accounts.FETCH_VARIANTS)
@@ -441,6 +503,13 @@ def run_round(cfg, minutes=None):
             sync_accounts(cfg, state, types, budget, allow_full=not state.get("full"))
         except (tally.TallyError, OSError, ValueError) as e:
             log.error("Accounts failed: %s", e)
+
+    if cfg.get("read_production") and cfg["company"]:
+        budget = started + (minutes if minutes is not None else 60) * 60
+        try:
+            sync_production(cfg, state, types, budget if not state.get("full") else time.monotonic())
+        except (tally.TallyError, OSError, ValueError) as e:
+            log.error("Production failed: %s", e)
 
     full = state.get("full")
     if full and site.get("run") != full["run"]:
