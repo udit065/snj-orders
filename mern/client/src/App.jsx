@@ -28,6 +28,7 @@ import DataMap from "./pages/DataMap.jsx";
 import Godowns, { GodownDetail } from "./pages/Godowns.jsx";
 import Makers, { MakerDetail } from "./pages/Makers.jsx";
 import Challans, { NewChallan, ChallanDetail, Lots, LotDetail } from "./pages/Work.jsx";
+import MakerHome, { MakerHisab } from "./pages/maker/MakerHome.jsx";
 
 const notFound = <Route path="*" element={<EmptyState title="Page not found"><Link to="/">Back to the start</Link></EmptyState>} />;
 
@@ -46,7 +47,7 @@ export default function App() {
   const session = useMemo(() => ({ user, setSyncedAt }), [user]);
   // Hindi is offered to distributors; staff screens stay English.
   const langValue = useMemo(() => ({
-    lang: user?.role === "distributor" ? lang : "en",
+    lang: user && user.role !== "staff" ? lang : "en",
     setLang: (l) => { saveLang(l); setLangState(l); },
   }), [user, lang]);
 
@@ -62,7 +63,13 @@ export default function App() {
     <SessionContext.Provider value={session}>
       <LangContext.Provider value={langValue}>
       <AppShell user={user} syncedAt={syncedAt} onSignOut={signOut}>
-        {user.role === "distributor" ? (
+        {user.role === "maker" ? (
+          <Routes>
+            <Route path="/" element={<MakerHome />} />
+            <Route path="/hisab" element={<MakerHisab />} />
+            {notFound}
+          </Routes>
+        ) : user.role === "distributor" ? (
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/my/orders" element={<MyOrders />} />

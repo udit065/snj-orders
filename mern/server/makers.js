@@ -248,7 +248,13 @@ function routes({ requireLogin, requireStaff }) {
     const why = error || await clash(maker, old._id);
     if (why) return res.status(400).json({ detail: why });
     const saved = await Maker.findByIdAndUpdate(old._id, maker, { new: true }).lean();
-    res.json(plain(saved));
+    // A new mobile moves their phone login with it, so they sign in with the number on file.
+    const login = await db.makerLogin(String(old._id));
+    let note = null;
+    if (login && saved.phone && login.username !== saved.phone) {
+      note = await db.setMakerLogin({ maker: String(old._id), phone: saved.phone, name: saved.name, active: login.active });
+    }
+    res.json({ ...plain(saved), ...(note ? { login_note: `Saved, but the login stays on ${login.username}: ${note}` } : {}) });
   });
   return r;
 }
