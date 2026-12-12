@@ -18,10 +18,13 @@ import tally  # noqa: E402
 REPLIES = {
     "SNJGroups": '<GROUP NAME="Sundry Creditors"><PARENT>Current Liabilities</PARENT></GROUP>'
                  '<GROUP NAME="Job Workers"><PARENT>Sundry Creditors</PARENT></GROUP>'
-                 '<GROUP NAME="Sundry Debtors"><PARENT>Current Assets</PARENT></GROUP>',
+                 '<GROUP NAME="Sundry Debtors"><PARENT>Current Assets</PARENT></GROUP>'
+                 '<GROUP NAME="Direct Expenses"><PARENT></PARENT></GROUP>',
     "SNJLedgers": '<LEDGER NAME="Cotton Mills"><PARENT>Sundry Creditors</PARENT></LEDGER>'
                   '<LEDGER NAME="Ramesh Stitching"><PARENT>Job Workers</PARENT></LEDGER>'
-                  '<LEDGER NAME="Agarwal Hosiery"><PARENT>Sundry Debtors</PARENT></LEDGER>',
+                  '<LEDGER NAME="Agarwal Hosiery"><PARENT>Sundry Debtors</PARENT></LEDGER>'
+                  '<LEDGER NAME="Stitching Charges"><PARENT>Direct Expenses</PARENT></LEDGER>'
+                  '<LEDGER NAME="Freight"><PARENT>Direct Expenses</PARENT></LEDGER>',
     "SNJStockGroups": '<STOCKGROUP NAME="Bra"><PARENT></PARENT></STOCKGROUP>'
                       '<STOCKGROUP NAME="Cloth"><PARENT></PARENT></STOCKGROUP>',
     "SNJStockCategorys": '<STOCKCATEGORY NAME="Finished"><PARENT></PARENT></STOCKCATEGORY>',
@@ -31,7 +34,9 @@ REPLIES = {
     "SNJVchTypes": '<VOUCHERTYPE NAME="Sales Order"><PARENT>Sales Order</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Material Out"><PARENT>Material Out</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Stitching Out"><PARENT>Material Out</PARENT></VOUCHERTYPE>'
-                   '<VOUCHERTYPE NAME="Job Work Out Order"><PARENT>Job Work Out Order</PARENT></VOUCHERTYPE>',
+                   '<VOUCHERTYPE NAME="Job Work Out Order"><PARENT>Job Work Out Order</PARENT></VOUCHERTYPE>'
+                   '<VOUCHERTYPE NAME="Journal"><PARENT>Journal</PARENT></VOUCHERTYPE>'
+                   '<VOUCHERTYPE NAME="Payment"><PARENT>Payment</PARENT></VOUCHERTYPE>',
     "SNJCount": '<VOUCHER><VOUCHERTYPENAME>Sales Order</VOUCHERTYPENAME></VOUCHER>'
                 '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME></VOUCHER>'
                 '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME></VOUCHER>',
@@ -41,6 +46,18 @@ REPLIES = {
                   '<BATCHALLOCATIONS.LIST><GODOWNNAME>At Ramesh Stitching</GODOWNNAME></BATCHALLOCATIONS.LIST>'
                   '</ALLINVENTORYENTRIES.LIST></VOUCHER>',
 }
+LE = '<ALLLEDGERENTRIES.LIST><LEDGERNAME>{}</LEDGERNAME><AMOUNT>{}</AMOUNT>{}</ALLLEDGERENTRIES.LIST>'
+BILL = '<BILLALLOCATIONS.LIST><BILLTYPE>{}</BILLTYPE></BILLALLOCATIONS.LIST>'
+REPLIES["SNJMoney"] = (
+    '<VOUCHER><DATE>20261005</DATE><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME><PARTYLEDGERNAME>Ramesh Stitching'
+    '</PARTYLEDGERNAME><NARRATION>Stitching 120 doz @ 18 lot 44</NARRATION>'
+    + LE.format("Stitching Charges", "-2160.00", "") + LE.format("Ramesh Stitching", "2160.00", "") + '</VOUCHER>'
+    '<VOUCHER><DATE>20261001</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>'
+    + LE.format("Ramesh Stitching", "-1000.00", BILL.format("On Account")) + LE.format("Cash", "1000.00", "") + '</VOUCHER>'
+    '<VOUCHER><DATE>20261008</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>'
+    + LE.format("Ramesh Stitching", "-1160.00", BILL.format("Agst Ref")) + LE.format("Cash", "1160.00", "") + '</VOUCHER>'
+    '<VOUCHER><DATE>20261009</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>'
+    + LE.format("Cotton Mills", "-50000.00", "") + LE.format("Bank", "50000.00", "") + '</VOUCHER>')
 ITEMS_RICH = ('<STOCKITEM NAME="001 SPORT BRA"><PARENT>Bra</PARENT><CATEGORY>Finished</CATEGORY>'
               '<BASEUNITS>Doz</BASEUNITS><ISBATCHWISEON>Yes</ISBATCHWISEON></STOCKITEM>'
               '<STOCKITEM NAME="Cotton Lycra 160"><PARENT>Cloth</PARENT><BASEUNITS>Kg</BASEUNITS></STOCKITEM>')
@@ -92,9 +109,18 @@ def test_survey_reads_what_the_data_map_needs():
     assert s["bom"] == [{"item": "001 SPORT BRA", "list": "Default", "per_qty": 1.0, "per_unit": "Doz",
                          "components": [{"item": "Cotton Lycra 160", "qty": 1.25, "unit": "Kg"}]}]  # scrap left out
     assert s["bom_items"] == 1
+    assert s["charge_ledgers"] == ["Stitching Charges"]  # Freight isn't a making charge
+    assert s["makers_ok"] is True and [m["name"] for m in s["makers"]] == ["Ramesh Stitching"]  # not Cotton Mills
+    m = s["makers"][0]
+    assert (m["processes"], m["charges"], m["charged"]) == (["Stitching Charges"], 1, 2160.0)
+    assert (m["payments"], m["paid"], m["advances"], m["pay_gap_days"], m["paid_how_often"]) == (2, 2160.0, 1, 7, "weekly")
+    assert s["rate_basis"] == {"doz": 1, "pcs": 0}
+    assert s["charge_samples"][0]["narration"] == "Stitching 120 doz @ 18 lot 44"
+    money = next(x for x in sent if 'NAME="SNJMoney"' in x)
+    assert "Sales" not in money and "Receipt" not in money  # no customer money is read
     assert s["notes"] == []
     # No amounts are asked for.
-    assert not any(f in x for x in sent for f in ("Amount", "ClosingBalance", "Rate"))
+    assert not any(f in x for x in sent if 'NAME="SNJMoney"' not in x for f in ("Amount", "ClosingBalance", "Rate"))
     text = "\n".join(survey.summary(s))
     assert "Items: 2 in 2 stock groups, 1 kept by batch" in text and "Stitching Out (2)" in text
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useApi } from "../hooks/useApi.js";
-import { niceDate, niceTime, qty } from "../format.js";
+import { inr, niceDate, niceTime, qty } from "../format.js";
 import DataTable from "../components/DataTable.jsx";
 import { SearchBox } from "../components/Filters.jsx";
 import { Alert, Badge, Card, EmptyState, PageHeader, Stat, TopProgress } from "../components/ui.jsx";
@@ -8,6 +8,7 @@ import { Alert, Badge, Card, EmptyState, PageHeader, Stat, TopProgress } from ".
 const JOB_WORK_BASES = ["Job Work In Order", "Job Work Out Order", "Material In", "Material Out", "Stock Journal"];
 const DECISION = { job_work: { tally: "Read from Tally", app: "Enter in our app" },
                    bom: { tally: "Read from Tally", excel: "From Excel" } };
+const rupees = (n) => `₹${inr(n).replace(/\.00$/, "")}`;
 const SHOW = 50;
 const count = (n) => (n || 0).toLocaleString("en-IN");
 
@@ -57,7 +58,7 @@ export default function DataMap() {
     <>
       <TopProgress active={loading} />
       <PageHeader title="Data map"
-        subtitle={s ? `What Tally company "${s.company || "open company"}" holds, read ${niceTime(s.read_at)}. Names and counts only, no amounts.`
+        subtitle={s ? `What Tally company "${s.company || "open company"}" holds, read ${niceTime(s.read_at)}. Money is shown for makers only, never customers.`
           : "What the Tally company holds: items, sizes, makers, job work."} />
       <Alert>{error}</Alert>
       {s && <>
@@ -146,6 +147,32 @@ export default function DataMap() {
             ))}
           </ul>}
         </Card>
+
+        {s.makers_ok && <Card title={`Makers and how they're paid, last ${s.days} days`} padded={false}>
+          <DataTable rows={s.makers} rowKey={(m) => m.name}
+            columns={[
+              { key: "name", label: "Maker" },
+              { key: "processes", label: "Charged as", render: (m) => m.processes.join(", ") || "—" },
+              { key: "charged", label: "Job work ₹", align: "right", render: (m) => (m.charges ? inr(m.charged) : "—") },
+              { key: "paid", label: "Paid ₹", align: "right", render: (m) => (m.payments ? inr(m.paid) : "—") },
+              { key: "often", label: "Paid", render: (m) => (m.pay_gap_days ? `${m.paid_how_often} (~${m.pay_gap_days} days)` : m.paid_how_often) },
+              { key: "advances", label: "Advances", align: "right", render: (m) => (m.advances ? count(m.advances) : "—") },
+            ]}
+            mobileCard={(m) => (
+              <div className="order-card">
+                <span><strong>{m.name}</strong></span><span className="num">{m.payments ? rupees(m.paid) : "—"}</span>
+                <span className="oc-meta">{m.processes.join(", ") || "no job work charge"}
+                  {` · paid ${m.paid_how_often}`}{m.advances ? ` · ${m.advances} advances` : ""}</span>
+              </div>
+            )}
+            empty={<EmptyState title="No makers found in Tally">Their names must come from the Excel sheets.</EmptyState>} />
+          {s.charge_samples?.length > 0 && <ul className="list">
+            {s.charge_samples.map((c, i) => (
+              <li key={i}><span>{c.narration}<span className="muted small"> · {c.party || c.ledger}</span></span>
+                <span className="num muted small">{niceDate(c.date)}</span></li>
+            ))}
+          </ul>}
+        </Card>}
 
         <div className="home-grid">
           <Card title="Godowns" padded={false}>

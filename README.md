@@ -101,7 +101,9 @@ Once a day (and straight away after `company` changes) the bridge reads what the
 holds: stock groups, items and whether they are kept by size (batch), units, godowns
 (and which hold stock at a third party, usually makers), suppliers under Sundry Creditors,
 how many job work vouchers were entered in the last `survey_days` days, a few samples of
-them, and any BOM. Names and counts only, never amounts. It goes to the website's
+them, and any BOM. For makers only (suppliers paid through job work charge ledgers such as
+"Stitching Charges", or named like job workers), it adds up charges and payments to show how
+often they're paid and whether they get advances. No customer amounts. It goes to the website's
 **Data map** page. It never runs when `company` is blank, and a failed read waits a day
 rather than retrying every round. To see it without sending anything:
 `python bridge.py --survey`. Copy `bridge/survey.py` to the server along with `bridge.py`.

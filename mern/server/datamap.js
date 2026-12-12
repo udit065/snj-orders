@@ -60,10 +60,28 @@ function findings(s, sizes = []) {
     add("godowns", "info", `${plural(external.length, "godown holds", "godowns hold")} SNJ stock at a third party,`
       + ` probably makers: ${external.slice(0, 8).map((g) => g.name).join(", ")}${external.length > 8 ? " and more" : ""}.`);
   }
-  const makers = s.creditors.filter((c) => MAKER_WORDS.test(c.name) || MAKER_WORDS.test(c.group));
+  const found = new Set((s.makers || []).map((m) => m.name));
+  const makers = s.creditors.filter((c) => found.has(c.name) || MAKER_WORDS.test(c.name) || MAKER_WORDS.test(c.group));
   add("makers", makers.length ? "info" : "warn", `Tally has ${plural(s.creditors.length, "supplier")}. `
     + (makers.length ? `${plural(makers.length, "looks", "look")} like a maker by name or group.`
       : "None looks like a maker by name, so the makers' list must come from the Excel sheets."));
+
+  let pay = "unknown";
+  if (s.makers_ok) {
+    const charged = (s.makers || []).filter((m) => m.charges > 0);
+    const paid = (s.makers || []).filter((m) => m.payments > 1);
+    const words = paid.map((m) => m.paid_how_often);
+    const usual = words.sort((a, b) => words.filter((w) => w === b).length - words.filter((w) => w === a).length)[0];
+    const advances = (s.makers || []).filter((m) => m.advances > 0).length;
+    const { doz = 0, pcs = 0 } = s.rate_basis || {};
+    pay = usual || "unknown";
+    add("payments", charged.length ? "ok" : "warn", charged.length
+      ? `${plural(charged.length, "maker was", "makers were")} charged job work through ${(s.charge_ledgers || []).join(", ")}.`
+        + (usual ? ` Most are paid ${usual}.` : "")
+        + ` ${plural(advances, "maker gets", "makers get")} advances or on-account payments.`
+        + (doz || pcs ? ` Charge entries mention ${doz >= pcs ? "dozens" : "pieces"} (${doz} dozen, ${pcs} piece), so rates look per ${doz >= pcs ? "dozen" : "piece"}.` : "")
+      : `No job work charges were found in the last ${s.days} days, so makers' pay is worked out outside Tally.`);
+  }
 
   const bom = s.bom_items == null ? "unknown" : s.bom_items > 0 ? "tally" : "excel";
   add("bom", bom === "tally" ? "ok" : "warn", {
@@ -71,7 +89,7 @@ function findings(s, sizes = []) {
     excel: "No item has a BOM in Tally, so material per dozen must come from the Excel sheets.",
     unknown: "Tally didn't answer the BOM question, so it isn't known yet whether items have one.",
   }[bom]);
-  return { findings: out, decisions: { job_work: jobWork, bom }, likely_makers: makers.map((c) => c.name) };
+  return { findings: out, decisions: { job_work: jobWork, bom, pay }, likely_makers: makers.map((c) => c.name) };
 }
 
 function bridgeRoutes({ requireBridge }) {
