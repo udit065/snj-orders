@@ -1,0 +1,76 @@
+{
+ "company": "Test",
+ "days": 90,
+ "read_at": "2026-12-12T10:00:00+05:30",
+ "from": "2026-09-13",
+ "to": "2026-12-12",
+ "stock_groups": [
+  {
+   "name": "Bra",
+   "parent": ""
+  },
+  {
+   "name": "Cloth",
+   "parent": ""
+  }
+ ],
+ "categories": [],
+ "units": [
+  "Doz",
+  "Kg"
+ ],
+ "items": [
+  {
+   "name": "001 SPORT BRA",
+   "group": "Bra",
+   "category": "",
+   "unit": "Doz",
+   "batches": true
+  },
+  {
+   "name": "Cotton Lycra 160",
+   "group": "Cloth",
+   "category": "",
+   "unit": "Kg",
+   "batches": false
+  }
+ ],
+ "godowns": [
+  {
+   "name": "Main Location",
+   "parent": "",
+   "with_third_party": false
+  },
+  {
+   "name": "At Ramesh",
+   "parent": "",
+   "with_third_party": true
+  }
+ ],
+ "creditors": [
+  {
+   "name": "Cotton Mills",
+   "group": "Sundry Creditors"
+  },
+  {
+   "name": "Ramesh Stitching",
+   "group": "Sundry Creditors"
+  }
+ ],
+ "voucher_types": [
+  {
+   "name": "Sales Order",
+   "base": "Sales Order",
+   "count": 40
+  },
+  {
+   "name": "Stitching Out",
+   "base": "Material Out",
+   "count": 0
+  }
+ ],
+ "job_work_samples": [],
+ "bom": [],
+ "bom_items": 0,
+ "notes": []
+}

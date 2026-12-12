@@ -339,3 +339,8 @@ input[type="date"] { min-width: 140px; }
 @media (max-width: 760px) {
   .statement-table td.stmt-what, .statement-table tr.strong td:nth-child(2) { display: block; text-align: left; font-weight: 600; }
 }
+
+/* --- data map --- */
+.card:not(.card-pad) > .card-foot { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--line-2); }
+.findings li { align-items: flex-start; line-height: 1.45; }
+.findings .badge { flex-shrink: 0; white-space: nowrap; }
