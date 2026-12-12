@@ -14,6 +14,7 @@ const STAFF_NAV = [
   { to: "/news", label: "News" },
   { to: "/catalogue", label: "Catalogue" },
   { to: "/distributors", label: "Distributors" },
+  { to: "/godowns", label: "Who holds what" },
   { to: "/data-map", label: "Data map" },
 ];
 const DISTRIBUTOR_NAV = [
