@@ -383,7 +383,7 @@ def read(post, company, days=90, today=None):
         "flow_days": min(days, FLOW_DAYS), "money_days": min(days, MONEY_DAYS), "last_entry": last,
         "makers_ok": makers_ok, "charge_ledgers": charge_ledgers, "makers": makers[:300],
         "charge_samples": charge_samples, "rate_basis": basis,
-        "bom": (bom or [])[:200], "bom_items": None if bom is None else len({b["item"] for b in bom}), "notes": notes,
+        "bom": (bom or [])[:3000], "bom_items": None if bom is None else len({b["item"] for b in bom}), "notes": notes,
     }
 
 

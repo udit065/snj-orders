@@ -6,7 +6,7 @@ import { useLang, useT } from "../i18n.jsx";
 // Staff have many screens, so they get a grouped sidebar (a drawer on phones).
 const STAFF_GROUPS = [
   { label: "Orders", links: [
-    { to: "/orders/sales", label: "Sales" }, { to: "/orders/purchase", label: "Purchases" },
+    { to: "/tracker", label: "Order tracker" }, { to: "/orders/sales", label: "Sales" }, { to: "/orders/purchase", label: "Purchases" },
     { to: "/new-order", label: "New order" }, { to: "/entries", label: "Entries" }, { to: "/photo-orders", label: "Order requests" }] },
   { label: "Production", links: [
     { to: "/challans", label: "Job work" }, { to: "/lots", label: "Lots" }, { to: "/makers", label: "Makers" },

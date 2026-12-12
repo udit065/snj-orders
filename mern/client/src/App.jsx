@@ -30,6 +30,7 @@ import Makers, { MakerDetail } from "./pages/Makers.jsx";
 import Challans, { NewChallan, ChallanDetail, Lots, LotDetail } from "./pages/Work.jsx";
 import MakerHome, { MakerHisab } from "./pages/maker/MakerHome.jsx";
 import Scorecard from "./pages/Scorecard.jsx";
+import Tracker, { TrackerDetail } from "./pages/Tracker.jsx";
 
 const notFound = <Route path="*" element={<EmptyState title="Page not found"><Link to="/">Back to the start</Link></EmptyState>} />;
 
@@ -105,6 +106,8 @@ export default function App() {
             <Route path="/lots" element={<Lots />} />
             <Route path="/lots/:id" element={<LotDetail />} />
             <Route path="/scorecard" element={<Scorecard />} />
+            <Route path="/tracker" element={<Tracker />} />
+            <Route path="/tracker/:guid" element={<TrackerDetail />} />
             <Route path="/makers" element={<Makers />} />
             <Route path="/makers/:id" element={<MakerDetail />} />
             <Route path="/godowns" element={<Godowns />} />
