@@ -50,3 +50,13 @@ test("makers' pay is read from job work charges and payments", () => {
   assert.match(pay.text, /rates look per dozen/);
   assert.equal(f.decisions.pay, "weekly");
 });
+
+test("a company's own job work voucher names count, and flows are described", () => {
+  const f = findings({ ...SURVEY, last_entry: "2026-11-30", flow_days: 30,
+    voucher_types: [{ name: "Job Work-Out", base: "Stock Journal", count: 179 }, { name: "Stock Transfer", base: "Stock Journal", count: 284 }],
+    flows: [{ name: "Job Work-Out", base: "Stock Journal", vouchers: 60, parties: [["Ramesh Stitching", 20]], from: [], to: [] },
+            { name: "Stock Transfer", base: "Stock Journal", vouchers: 90, parties: [], from: [], to: [] }] });
+  assert.equal(f.decisions.job_work, "tally");
+  const flow = f.findings.find((x) => x.key === "flow");
+  assert.match(flow.text, /before 2026-11-30.*Job Work-Out \(60\), Stock Transfer \(90\)\. Job Work-Out names the maker/);
+});

@@ -22,10 +22,17 @@ import tally
 # only shown: many companies use it for godown transfers, so it says nothing sure about job work.
 JOB_WORK_BASES = {"Job Work In Order", "Job Work Out Order", "Material In", "Material Out"}
 COUNTED_BASES = JOB_WORK_BASES | {"Stock Journal"}
+# Companies name their own production voucher types ("Job Work-Out", "Stock Issue-Cutting",
+# "Stock Journal-Packed"). A type whose name says a making step counts as a production step,
+# whatever built-in type it hangs off.
+STEP_WORDS = re.compile(r"job\s*-?\s*work|cutt|stitch|silai|dy(e)?ing|press|pack|issue|challan|transfer|finish|embroid|print", re.I)
+JOB_WORDS = re.compile(r"job\s*-?\s*work|cutt|stitch|silai|dy(e)?ing|press|pack|embroid|print", re.I)
 MAX_SAMPLES = 20
-# A maker's name or group, and an expense ledger that pays for making ("Stitching Charges").
-MAKER_WORDS = re.compile(r"job|fabricat|cutt|stitch|silai|sila|tailor|pack|label|labou?r|thek|karigar|work", re.I)
-CHARGE_WORDS = re.compile(r"job|stitch|silai|sila|cutt|katai|kataai|pack|labou?r|fabricat|making|karigar|thek|work", re.I)
+FLOW_DAYS = 30  # the detailed read of production vouchers is heavier, so it covers fewer days
+# A maker's group, and an expense ledger that pays for making ("Stitching Charges", "Wages(Cutter)").
+MAKER_GROUP_WORDS = re.compile(r"job|fabricat|karigar|thek|maker|stitch|cutt", re.I)
+CHARGE_WORDS = re.compile(r"job|stitch|silai|sila|cutt|katai|kataai|pack|press|labou?r|fabricat|making|karigar|thek|wage|dy(e)?ing", re.I)
+NOT_CHARGE = re.compile(r"material|freight|construction|transport|cartage|courier|rent", re.I)
 EXPENSE_GROUPS = ("Direct Expenses", "Indirect Expenses", "Purchase Accounts", "Manufacturing Expenses")
 MONEY_BASES = {"Purchase", "Journal", "Payment"}
 _DOZ = re.compile(r"\b(doz|dozen|dzn|dz)\b", re.I)
@@ -68,32 +75,94 @@ def under(group, parent, top):
     return False
 
 
-def job_work_request(type_names, from_date, to_date, company=None):
-    """Vouchers of the job-work types in a period: who, which items, which godown."""
-    types = " OR ".join(f'$VoucherTypeName = "{escape(n)}"' for n in sorted(type_names))
-    period = f'$Date &gt;= $$Date:"{from_date:%Y%m%d}" AND $Date &lt;= $$Date:"{to_date:%Y%m%d}"'
-    tdl = (
-        '<COLLECTION NAME="SNJJobWork" ISMODIFY="No">'
-        "<TYPE>Voucher</TYPE><FETCH>Date, VoucherTypeName, VoucherNumber, PartyLedgerName,"
-        " AllInventoryEntries.StockItemName, AllInventoryEntries.BatchAllocations</FETCH>"
-        "<FILTER>SNJPeriod,SNJTypes</FILTER></COLLECTION>"
-        f'<SYSTEM TYPE="Formulae" NAME="SNJPeriod">{period}</SYSTEM>'
-        f'<SYSTEM TYPE="Formulae" NAME="SNJTypes">{types}</SYSTEM>'
-    )
-    return tally._envelope("SNJJobWork", tdl, company)
-
-
 def count_request(type_names, from_date, to_date, company=None):
     """Vouchers of these types in a period, with only their type, to count them."""
     types = " OR ".join(f'$VoucherTypeName = "{escape(n)}"' for n in sorted(type_names))
     period = f'$Date &gt;= $$Date:"{from_date:%Y%m%d}" AND $Date &lt;= $$Date:"{to_date:%Y%m%d}"'
     tdl = (
         '<COLLECTION NAME="SNJCount" ISMODIFY="No">'
-        "<TYPE>Voucher</TYPE><FETCH>VoucherTypeName</FETCH><FILTER>SNJPeriod,SNJTypes</FILTER></COLLECTION>"
+        "<TYPE>Voucher</TYPE><FETCH>VoucherTypeName, Date</FETCH><FILTER>SNJPeriod,SNJTypes</FILTER></COLLECTION>"
         f'<SYSTEM TYPE="Formulae" NAME="SNJPeriod">{period}</SYSTEM>'
         f'<SYSTEM TYPE="Formulae" NAME="SNJTypes">{types}</SYSTEM>'
     )
     return tally._envelope("SNJCount", tdl, company)
+
+
+_INV = "StockItemName, ActualQty, BatchAllocations"
+FLOW_VARIANTS = (
+    ", ".join(["Date, VoucherTypeName, VoucherNumber, PartyLedgerName, Narration"]
+              + [f"{t}.{f.strip()}" for t in ("AllInventoryEntries", "InventoryEntriesIn", "InventoryEntriesOut")
+                 for f in _INV.split(",")]),
+    ", ".join(["Date, VoucherTypeName, VoucherNumber, PartyLedgerName"]
+              + [f"AllInventoryEntries.{f.strip()}" for f in _INV.split(",")]),
+)
+
+
+def flow_request(type_names, from_date, to_date, company=None, variant=FLOW_VARIANTS[0]):
+    """Production vouchers with their items, quantities and godowns, both sides of a stock journal."""
+    types = " OR ".join(f'$VoucherTypeName = "{escape(n)}"' for n in sorted(type_names))
+    period = f'$Date &gt;= $$Date:"{from_date:%Y%m%d}" AND $Date &lt;= $$Date:"{to_date:%Y%m%d}"'
+    tdl = (
+        '<COLLECTION NAME="SNJFlow" ISMODIFY="No">'
+        f"<TYPE>Voucher</TYPE><FETCH>{variant}</FETCH><FILTER>SNJPeriod,SNJTypes</FILTER></COLLECTION>"
+        f'<SYSTEM TYPE="Formulae" NAME="SNJPeriod">{period}</SYSTEM>'
+        f'<SYSTEM TYPE="Formulae" NAME="SNJTypes">{types}</SYSTEM>'
+    )
+    return tally._envelope("SNJFlow", tdl, company)
+
+
+def _top(counter, n=8):
+    return sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+
+def parse_flows(root, base):
+    """Per production voucher type: how many, which parties, which godowns goods leave and
+    reach, which items, and a few example vouchers. Stock journals list what is used up
+    (out) and what is made (in); other vouchers list goods moved."""
+    by = {}
+    for v in root.iter("VOUCHER"):
+        if tally._text(v, "ISCANCELLED") == "Yes":
+            continue
+        vtype = tally._text(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", "")
+        f = by.setdefault(vtype, {"name": vtype, "base": base.get(vtype, vtype), "vouchers": 0, "parties": {},
+                                  "from": {}, "to": {}, "items_out": {}, "items_in": {}, "units": {}, "batches": {},
+                                  "samples": []})
+        f["vouchers"] += 1
+        party = tally._text(v, "PARTYLEDGERNAME")
+        if party:
+            f["parties"][party] = f["parties"].get(party, 0) + 1
+        lines = []
+        for tag, side in (("INVENTORYENTRIESOUT.LIST", "out"), ("INVENTORYENTRIESIN.LIST", "in"),
+                          ("ALLINVENTORYENTRIES.LIST", "moved")):
+            for inv in v.findall(tag):
+                item = tally._text(inv, "STOCKITEMNAME")
+                if not item:
+                    continue
+                qty, unit = tally.parse_qty(tally._text(inv, "ACTUALQTY"))
+                gds = sorted({tally._text(b, "GODOWNNAME") for b in inv.findall("BATCHALLOCATIONS.LIST")} - {""})
+                for b in inv.findall("BATCHALLOCATIONS.LIST"):
+                    bn = tally._text(b, "BATCHNAME")
+                    if bn and bn.lower() not in tally._NO_BATCH:
+                        f["batches"][bn] = f["batches"].get(bn, 0) + 1
+                if unit:
+                    f["units"][unit] = f["units"].get(unit, 0) + 1
+                where = "to" if side == "in" else "from"
+                for g in gds:
+                    f[where][g] = f[where].get(g, 0) + 1
+                key = "items_in" if side == "in" else "items_out"
+                f[key][item] = f[key].get(item, 0) + 1
+                lines.append({"side": side, "item": item, "qty": qty, "unit": unit, "godowns": gds})
+        if len(f["samples"]) < 3:
+            f["samples"].append({"date": tally._date(tally._text(v, "DATE")), "type": vtype,
+                                 "number": tally._text(v, "VOUCHERNUMBER"), "party": party,
+                                 "narration": tally._text(v, "NARRATION")[:160], "lines": lines[:6]})
+    out = []
+    for f in by.values():
+        for k in ("parties", "from", "to", "items_out", "items_in", "batches"):
+            f[k] = _top(f[k])
+        f["units"] = [u for u, _ in _top(f["units"], 3)]
+        out.append(f)
+    return sorted(out, key=lambda f: -f["vouchers"])
 
 
 def money_request(type_names, from_date, to_date, company=None, narration=True):
@@ -156,8 +225,8 @@ def makers_from_money(root, base, creditors, charge_ledgers, job_parties):
                                     "party": tally._text(v, "PARTYLEDGERNAME"), "narration": narration[:200]})
         elif kind == "Payment":
             payments.append((date, entries))
-    for name in creditors:
-        if name in job_parties or MAKER_WORDS.search(name):
+    for name, group in creditors.items():
+        if name in job_parties or MAKER_GROUP_WORDS.search(group):
             maker(name)
     for date, entries in payments:
         for n, amt, e in entries:
@@ -213,7 +282,7 @@ def read(post, company, days=90, today=None):
                         if under(tally._text(l, "PARENT"), group_parent, "Sundry Creditors")),
                        key=lambda c: c["name"])
 
-    charge_ledgers = sorted({_name(l) for l in ledgers if CHARGE_WORDS.search(_name(l))
+    charge_ledgers = sorted({_name(l) for l in ledgers if CHARGE_WORDS.search(_name(l)) and not NOT_CHARGE.search(_name(l))
                              and any(under(tally._text(l, "PARENT"), group_parent, g) for g in EXPENSE_GROUPS)})
 
     stock_groups = [{"name": _name(g), "parent": tally._text(g, "PARENT")}
@@ -235,13 +304,14 @@ def read(post, company, days=90, today=None):
                      key=lambda g: g["name"])
 
     base = tally.resolve_base_types(post(tally.voucher_types_request(company)))
-    counted = {n for n, b in base.items() if b in COUNTED_BASES}
-    counts, counts_ok = {}, bool(base)
+    counted = {n for n, b in base.items() if b in COUNTED_BASES or STEP_WORDS.search(n)}
+    counts, counts_ok, last = {}, bool(base), ""
     if counted:
         try:
             for v in post(count_request(counted, start, today, company)).iter("VOUCHER"):
                 t = tally._text(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", "")
                 counts[t] = counts.get(t, 0) + 1
+                last = max(last, tally._date(tally._text(v, "DATE")))
         except tally.TallyError as e:
             if "Could not reach" in str(e):
                 raise
@@ -253,26 +323,26 @@ def read(post, company, days=90, today=None):
     voucher_types = sorted(({"name": n, "base": b, "count": counts.get(n, 0) if n in counted else None}
                             for n, b in base.items()), key=lambda v: (v["base"], v["name"]))
 
-    job_types = {n for n, b in base.items() if b in JOB_WORK_BASES}
-    samples = []
-    if job_types and any(counts.get(n) for n in job_types):
-        try:
-            for v in post(job_work_request(job_types, start, today, company)).iter("VOUCHER"):
-                lines = []
-                for inv in v.findall("ALLINVENTORYENTRIES.LIST"):
-                    godowns_used = sorted({tally._text(b, "GODOWNNAME") for b in inv.findall("BATCHALLOCATIONS.LIST")}
-                                          - {"", "Main Location"})
-                    lines.append({"item": tally._text(inv, "STOCKITEMNAME"), "godowns": godowns_used})
-                samples.append({"date": tally._date(tally._text(v, "DATE")),
-                                "type": tally._text(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", ""),
-                                "number": tally._text(v, "VOUCHERNUMBER"),
-                                "party": tally._text(v, "PARTYLEDGERNAME"), "lines": lines[:5]})
-                if len(samples) >= MAX_SAMPLES:
-                    break
-        except tally.TallyError as e:
-            if "Could not reach" in str(e):
-                raise
-            notes.append(f"Job work vouchers didn't come: {e}")
+    # How goods move: for every production step used, who and which godowns it goes from and to.
+    used = {n for n in counted if counts.get(n)}
+    flows, flows_ok = [], not used
+    if used:
+        # A test copy of a company stops at the day it was made: look back from its last entry.
+        flow_end = dt.date.fromisoformat(last) if last else today
+        flow_start = flow_end - dt.timedelta(days=min(days, FLOW_DAYS))
+        for variant in FLOW_VARIANTS:
+            try:
+                root = post(flow_request(used, flow_start, flow_end, company, variant))
+            except tally.TallyError as e:
+                if "Could not reach" in str(e):
+                    raise
+                continue
+            if root.find(".//VOUCHER") is not None:
+                flows, flows_ok = parse_flows(root, base), True
+                break
+        if not flows_ok:
+            notes.append("Production vouchers' details didn't come")
+    samples = [x for f in flows for x in f["samples"]][:MAX_SAMPLES]
 
     makers, charge_samples, basis, makers_ok = [], [], {"doz": 0, "pcs": 0}, False
     money_types = {n for n, b in base.items() if b in MONEY_BASES}
@@ -286,8 +356,8 @@ def read(post, company, days=90, today=None):
                 continue
             if root.find(".//VOUCHER") is not None:
                 makers, charge_samples, basis = makers_from_money(
-                    root, base, {c["name"] for c in creditors}, set(charge_ledgers),
-                    {x["party"] for x in samples if x["party"]})
+                    root, base, {c["name"]: c["group"] for c in creditors}, set(charge_ledgers),
+                    {p for f in flows if JOB_WORDS.search(f["name"]) for p, _ in f["parties"]})
                 makers_ok = True
                 break
     if not makers_ok:
@@ -307,7 +377,8 @@ def read(post, company, days=90, today=None):
         "from": start.isoformat(), "to": today.isoformat(), "days": days,
         "stock_groups": stock_groups, "categories": categories, "units": units, "items": items,
         "godowns": godowns, "creditors": creditors, "voucher_types": voucher_types,
-        "counts_ok": counts_ok, "job_work_samples": samples,
+        "counts_ok": counts_ok, "job_work_samples": samples, "flows_ok": flows_ok, "flows": flows,
+        "flow_days": min(days, FLOW_DAYS), "last_entry": last,
         "makers_ok": makers_ok, "charge_ledgers": charge_ledgers, "makers": makers[:300],
         "charge_samples": charge_samples, "rate_basis": basis,
         "bom": (bom or [])[:200], "bom_items": None if bom is None else len({b["item"] for b in bom}), "notes": notes,
@@ -316,7 +387,7 @@ def read(post, company, days=90, today=None):
 
 def summary(s):
     """A few lines for the person at the server."""
-    jw = [v for v in s["voucher_types"] if v["base"] in COUNTED_BASES]
+    jw = [v for v in s["voucher_types"] if v["count"] is not None]
     lines = [
         f"Company {s['company'] or '(whichever is open)'}, vouchers {s['from']}..{s['to']}",
         f"Items: {len(s['items'])} in {len(s['stock_groups'])} stock groups,"
@@ -329,4 +400,20 @@ def summary(s):
         f"Job work charge ledgers: {', '.join(s['charge_ledgers']) or 'none'}",
         f"Makers found: {len(s['makers'])} ({sum(1 for m in s['makers'] if m['charges'])} with job work charges)",
     ]
+    if s.get("last_entry"):
+        lines.insert(1, f"Last production entry: {s['last_entry']}")
+    names = lambda pairs, n=4: ", ".join(f"{k} ({c})" for k, c in pairs[:n]) or "-"  # noqa: E731
+    if s.get("flows"):
+        lines.append(f"How goods moved in the last {s['flow_days']} days:")
+    for f in s.get("flows", []):
+        lines.append(f"  {f['name']} [{f['base']}] {f['vouchers']} vouchers, {'/'.join(f['units']) or '-'}")
+        lines.append(f"    parties: {names(f['parties'])}")
+        lines.append(f"    from godown: {names(f['from'])} | to godown: {names(f['to'])}")
+        lines.append(f"    uses: {names(f['items_out'], 3)} | makes: {names(f['items_in'], 3)}")
+    makers = [m for m in s.get("makers", []) if m["charges"]]
+    if makers:
+        lines.append("Makers paid job work charges:")
+    for m in makers[:12]:
+        lines.append(f"  {m['name']}: {', '.join(m['processes'])}; {m['charges']} charges, {m['payments']} payments,"
+                     f" paid {m['paid_how_often']}, {m['advances']} advances")
     return lines + [f"Note: {n}" for n in s["notes"]]

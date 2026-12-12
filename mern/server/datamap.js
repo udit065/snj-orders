@@ -5,6 +5,9 @@ const db = require("./db");
 
 // Stock Journal is left out: many companies use it for godown transfers, not job work.
 const JOB_WORK_BASES = new Set(["Job Work In Order", "Job Work Out Order", "Material In", "Material Out"]);
+// Companies name their own production voucher types ("Job Work-Out", "Stock Issue-Cutting").
+const JOB_WORDS = /job\s*-?\s*work|cutt|stitch|silai|dy(e)?ing|press|pack|embroid|print/i;
+const isJobWork = (v) => JOB_WORK_BASES.has(v.base) || JOB_WORDS.test(v.name);
 // Words in a supplier's name or group that suggest a maker rather than a material seller.
 const MAKER_WORDS = /job|fabricat|cutt|stitch|silai|sila|tailor|pack|label|labou?r|thek|karigar|work/i;
 const LETTER_SIZES = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL"];
@@ -37,7 +40,7 @@ function findings(s, sizes = []) {
     add("sizes", "info", `Orders on this site use ${plural(all.size, "size")} across ${plural(sizes.length, "item")}.`);
   }
 
-  const jobTypes = s.voucher_types.filter((v) => JOB_WORK_BASES.has(v.base));
+  const jobTypes = s.voucher_types.filter(isJobWork);
   const used = jobTypes.filter((v) => v.count > 0);
   let jobWork = "app";
   if (s.counts_ok === false) {
@@ -55,13 +58,25 @@ function findings(s, sizes = []) {
       + " so the maker app is where they get entered.");
   }
 
+  if (s.flows?.length) {
+    const steps = s.flows.filter((f) => isJobWork(f));
+    const withParty = steps.filter((f) => f.parties.length);
+    add("flow", "info", `In the last ${s.flow_days} days before ${s.last_entry || "today"}, goods moved through `
+      + `${plural(s.flows.length, "kind of voucher", "kinds of voucher")}: `
+      + s.flows.slice(0, 6).map((f) => `${f.name} (${f.vouchers})`).join(", ") + ". "
+      + (withParty.length ? `${withParty.map((f) => f.name).join(", ")} ${withParty.length === 1 ? "names" : "name"} the maker as the party.`
+        : "None names a maker as the party, so makers show up as godowns."));
+  }
+
   const external = s.godowns.filter((g) => g.with_third_party);
   if (external.length) {
     add("godowns", "info", `${plural(external.length, "godown holds", "godowns hold")} SNJ stock at a third party,`
       + ` probably makers: ${external.slice(0, 8).map((g) => g.name).join(", ")}${external.length > 8 ? " and more" : ""}.`);
   }
+  // Once the bridge finds makers from job work charges and vouchers, trust that over name guesses.
   const found = new Set((s.makers || []).map((m) => m.name));
-  const makers = s.creditors.filter((c) => found.has(c.name) || MAKER_WORDS.test(c.name) || MAKER_WORDS.test(c.group));
+  const makers = s.makers_ok ? s.creditors.filter((c) => found.has(c.name))
+    : s.creditors.filter((c) => MAKER_WORDS.test(c.name) || MAKER_WORDS.test(c.group));
   add("makers", makers.length ? "info" : "warn", `Tally has ${plural(s.creditors.length, "supplier")}. `
     + (makers.length ? `${plural(makers.length, "looks", "look")} like a maker by name or group.`
       : "None looks like a maker by name, so the makers' list must come from the Excel sheets."));
@@ -127,4 +142,4 @@ function routes({ requireLogin, requireStaff }) {
   return r;
 }
 
-module.exports = { routes, bridgeRoutes, findings, sortSizes };
+module.exports = { routes, bridgeRoutes, findings, sortSizes, isJobWork };

@@ -5,7 +5,6 @@ import DataTable from "../components/DataTable.jsx";
 import { SearchBox } from "../components/Filters.jsx";
 import { Alert, Badge, Card, EmptyState, PageHeader, Stat, TopProgress } from "../components/ui.jsx";
 
-const JOB_WORK_BASES = ["Job Work In Order", "Job Work Out Order", "Material In", "Material Out", "Stock Journal"];
 const DECISION = { job_work: { tally: "Read from Tally", app: "Enter in our app" },
                    bom: { tally: "Read from Tally", excel: "From Excel" } };
 const rupees = (n) => `₹${inr(n).replace(/\.00$/, "")}`;
@@ -50,7 +49,7 @@ export default function DataMap() {
   }
 
   const makers = new Set(data?.likely_makers || []);
-  const jobTypes = (s?.voucher_types || []).filter((v) => JOB_WORK_BASES.includes(v.base));
+  const jobTypes = (s?.voucher_types || []).filter((v) => v.count != null).sort((a, b) => b.count - a.count);
   const thirdParty = (s?.godowns || []).filter((g) => g.with_third_party);
   const suppliers = [...(s?.creditors || [])].sort((a, b) => makers.has(b.name) - makers.has(a.name) || a.name.localeCompare(b.name));
 
@@ -121,7 +120,27 @@ export default function DataMap() {
             Showing {SHOW} of {count(items.length)}. Search to find the rest.</div>}
         </Card>
 
-        <Card title={`Job work in Tally, last ${s.days} days`} padded={false}>
+        {s.flows?.length > 0 && <Card title={`How goods move, ${s.flow_days} days to ${niceDate(s.last_entry) || "today"}`} padded={false}>
+          <ul className="list flows">
+            {s.flows.map((f) => (
+              <li key={f.name}>
+                <div className="grow">
+                  <strong>{f.name}</strong> <span className="muted small">· {count(f.vouchers)} vouchers{f.units.length ? ` in ${f.units.join(", ")}` : ""}</span>
+                  {f.parties.length > 0 && <div className="small">Parties: {f.parties.slice(0, 5).map(([n, c]) => `${n} (${c})`).join(", ")}</div>}
+                  {(f.from.length > 0 || f.to.length > 0) && <div className="small">
+                    {f.from.length > 0 && <>From {f.from.slice(0, 3).map(([n]) => n).join(", ")}</>}
+                    {f.from.length > 0 && f.to.length > 0 && " → "}
+                    {f.to.length > 0 && <>to {f.to.slice(0, 3).map(([n]) => n).join(", ")}</>}</div>}
+                  <div className="small muted">
+                    {f.items_out.length > 0 && <>Uses {f.items_out.slice(0, 2).map(([n]) => n).join(", ")}. </>}
+                    {f.items_in.length > 0 && <>Makes {f.items_in.slice(0, 2).map(([n]) => n).join(", ")}.</>}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>}
+
+        <Card title={`Production voucher types, last ${s.days} days`} padded={false}>
           {jobTypes.length ? (
             <DataTable rows={jobTypes} rowKey={(v) => v.name}
               columns={[
@@ -136,16 +155,6 @@ export default function DataMap() {
                 </div>
               )} />
           ) : <EmptyState title="No job work voucher types">Lots sent to makers aren't recorded in Tally.</EmptyState>}
-          {s.job_work_samples?.length > 0 && <ul className="list">
-            {s.job_work_samples.map((v) => (
-              <li key={`${v.type}-${v.number}`}>
-                <span><strong>{v.type} {v.number}</strong> · {v.party || "no party"}
-                  <span className="muted small"> · {v.lines.map((l) => l.item + (l.godowns.length ? ` → ${l.godowns.join(", ")}` : "")).join("; ")}</span>
-                </span>
-                <span className="num muted small">{niceDate(v.date)}</span>
-              </li>
-            ))}
-          </ul>}
         </Card>
 
         {s.makers_ok && <Card title={`Makers and how they're paid, last ${s.days} days`} padded={false}>
