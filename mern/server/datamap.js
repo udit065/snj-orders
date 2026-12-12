@@ -95,7 +95,7 @@ function findings(s, sizes = []) {
         + (usual ? ` Most are paid ${usual}.` : "")
         + ` ${plural(advances, "maker gets", "makers get")} advances or on-account payments.`
         + (doz || pcs ? ` Charge entries mention ${doz >= pcs ? "dozens" : "pieces"} (${doz} dozen, ${pcs} piece), so rates look per ${doz >= pcs ? "dozen" : "piece"}.` : "")
-      : `No job work charges were found in the last ${s.days} days, so makers' pay is worked out outside Tally.`);
+      : `No job work charges were found in the last ${s.money_days || s.days} days, so makers' pay is worked out outside Tally.`);
   }
 
   const bom = s.bom_items == null ? "unknown" : s.bom_items > 0 ? "tally" : "excel";
