@@ -385,3 +385,16 @@ input[type="date"] { min-width: 140px; }
   .back-table .qty-in { width: 100%; text-align: left; }
   .back-table td.num { text-align: left; }
 }
+/* Maker app */
+.maker-balance { display: flex; flex-direction: column; gap: 2px; background: var(--brand-soft); border-radius: 14px; padding: 16px 18px; margin-bottom: 16px; }
+.maker-balance strong { font-size: 30px; line-height: 1.15; color: var(--brand); }
+.maker-balance a { font-weight: 600; margin-top: 4px; }
+.maker-work li { gap: 6px; }
+.maker-work-head, .maker-line { display: flex; justify-content: space-between; gap: 10px; width: 100%; align-items: baseline; }
+.maker-line { font-size: 16px; }
+.hisab-row .num { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.hisab-row .paid { color: var(--muted); }
+.plain-tabs { margin-bottom: 12px; }
+.login-row { display: grid; grid-template-columns: minmax(0, 320px) auto; gap: 12px; align-items: end; }
+@media (max-width: 640px) { .login-row { grid-template-columns: 1fr; } }
+.section-title { font-size: 18px; margin: 24px 0 10px; }

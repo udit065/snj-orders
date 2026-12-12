@@ -34,7 +34,7 @@ const Meta = mongoose.model("Meta", new Schema({ _id: String, value: String }));
 // the Tally customers (parties) linked to their login.
 const User = mongoose.model("User", new Schema({
   username: { type: String, unique: true }, name: String, pw_hash: String, active: { type: Boolean, default: true },
-  role: { type: String, default: "staff" }, parties: [String], phone: String,
+  role: { type: String, default: "staff" }, parties: [String], phone: String, maker: String,
 }, { timestamps: true }));
 
 // What the order form offers, as last sent by the bridge from Tally.
@@ -233,6 +233,25 @@ async function setDistributor({ phone, name, parties, password, active = true })
   await User.updateOne({ username: phone }, update, { upsert: true });
 }
 
+// A maker's phone login: username is their mobile, linked to their maker record. One login per
+// maker; changing the maker's mobile moves the login to the new number. Returns an error text or null.
+async function setMakerLogin({ maker, phone, name, password, active = true }) {
+  const other = await User.findOne({ username: phone, $or: [{ role: { $ne: "maker" } }, { maker: { $ne: maker } }] }).lean();
+  if (other) return other.role === "maker" ? "Another maker already signs in with this mobile" : `This mobile already signs in as ${other.role}`;
+  const old = await User.findOne({ role: "maker", maker }).lean();
+  if (!old && !password) return "Set a password for the first login";
+  const update = { username: phone, name, phone, active, role: "maker", maker };
+  if (password) update.pw_hash = hashPassword(password);
+  if (old) await User.updateOne({ _id: old._id }, update);
+  else await User.create(update);
+  return null;
+}
+
+async function makerLogin(maker) {
+  const u = await User.findOne({ role: "maker", maker }).lean();
+  return u ? { username: u.username, active: u.active !== false } : null;
+}
+
 async function authenticate(username, password) {
   const user = await User.findOne({ username: username.toLowerCase().trim(), active: true }).lean();
   return user && checkPassword(password, user.pw_hash) ? user : null;
@@ -240,5 +259,5 @@ async function authenticate(username, password) {
 
 module.exports = {
   Order, Fulfilment, User, Masters, Change, OrderPhoto, Notice, Post, Catalogue, AcctEntry, PartyAccount, OpenBill, BalanceConfirm, setMeta, getMeta, replaceAll, finishFull, hasFull,
-  setUser, setDistributor, authenticate, saveFile, sendFile, deleteFile,
+  setUser, setDistributor, setMakerLogin, makerLogin, authenticate, saveFile, sendFile, deleteFile,
 };

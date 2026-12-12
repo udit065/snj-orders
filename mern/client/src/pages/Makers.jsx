@@ -6,6 +6,7 @@ import { inr, niceDate, qty } from "../format.js";
 import DataTable from "../components/DataTable.jsx";
 import { SearchBox, SegmentedFilter } from "../components/Filters.jsx";
 import { Alert, Badge, Button, Card, EmptyState, Field, PageHeader, TopProgress } from "../components/ui.jsx";
+import { HisabView, periodQuery } from "./maker/MakerHome.jsx";
 
 const KIND_LABEL = { cutter: "Cutter", stitcher: "Stitcher", fabricator: "Fabricator", dyer: "Dyer",
   presser: "Presser", packer: "Packer", other: "Other" };
@@ -187,6 +188,8 @@ export function MakerDetail() {
           </form>
         </Card>
       )}
+      {m && <PhoneLogin maker={m} />}
+      {m && <StaffHisab id={id} />}
       {data?.pay?.length > 0 && (
         <Card title={`Pay in Tally${data.pay_days ? `, last ${data.pay_days} days of entries` : ""}`} padded={false}>
           <ul className="list">
@@ -284,5 +287,97 @@ function Rates({ form, set, units }) {
       <Button type="button" size="sm" variant="ghost" onClick={() => set("rates", [...form.rates, { process: "", item: "", rate: "", per: "Doz" }])}>
         + Add a rate</Button>
     </fieldset>
+  );
+}
+
+// Their phone login: they sign in with the mobile above and a password staff set and tell them.
+function PhoneLogin({ maker }) {
+  const { data, reload } = useApi(`/api/makers/${maker.id}/login`);
+  const login = data?.login;
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const save = async (active) => {
+    setBusy(true); setMsg(null);
+    try {
+      await api(`/api/makers/${maker.id}/login`, { method: "POST", body: JSON.stringify({ password: pw, active }) });
+      setMsg({ tone: "info", text: active === false ? "Login switched off." : pw ? `Saved. ${maker.name} signs in with ${phoneText(maker.phone)} and the password you set. Tell them the password.` : "Saved." });
+      setPw("");
+      await reload();
+    } catch (e) { setMsg({ tone: "error", text: e.message }); }
+    setBusy(false);
+  };
+  return (
+    <Card title="Phone login" actions={login && <Badge tone={login.active ? "ok" : "muted"}>{login.active ? `Signs in with ${phoneText(login.username)}` : "Switched off"}</Badge>}>
+      {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
+      {!maker.phone ? <p className="muted small">Save their mobile number above first. They sign in with it on their phone to see their work and hisab.</p> : (
+        <form className="login-row" onSubmit={(e) => { e.preventDefault(); save(true); }}>
+          <Field label={login ? "New password" : "Password"} hint={login ? "Leave empty to keep the old one" : "At least 6 characters; tell it to them"}>
+            <input value={pw} minLength={6} required={!login} autoComplete="new-password" onChange={(e) => setPw(e.target.value)} />
+          </Field>
+          <div className="receive-buttons">
+            <Button type="submit" loading={busy}>{login ? (login.active ? "Save" : "Switch on") : "Make login"}</Button>
+            {login?.active && <Button type="button" variant="ghost" onClick={() => save(false)}>Switch off</Button>}
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
+// The hisab staff see, with a form to record a payment or advance.
+function StaffHisab({ id }) {
+  const [p, setP] = useState("this");
+  const { data, error, reload } = useApi(`/api/makers/${id}/hisab${periodQuery(p)}`);
+  const blank = { amount: "", kind: "payment", mode: "", date: "", note: "" };
+  const [pay, setPay] = useState(blank);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const record = async (e) => {
+    e.preventDefault();
+    setBusy(true); setMsg(null);
+    try {
+      await api(`/api/makers/${id}/payments`, { method: "POST", body: JSON.stringify(pay) });
+      setPay(blank); setMsg({ tone: "info", text: "Payment saved." });
+      await reload();
+    } catch (x) { setMsg({ tone: "error", text: x.message }); }
+    setBusy(false);
+  };
+  const remove = async (e) => {
+    if (!window.confirm(`Remove this ${e.kind} of ${money(e.amount)}? Use this only for one entered by mistake.`)) return;
+    try { await api(`/api/makers/${id}/payments/${e.id}`, { method: "DELETE" }); await reload(); }
+    catch (x) { setMsg({ tone: "error", text: x.message }); }
+  };
+  return (
+    <>
+      <h2 className="section-title">Hisab</h2>
+      <div className="toolbar-tabs plain-tabs">
+        <SegmentedFilter value={p} onChange={setP} options={[{ value: "this", label: "This week" }, { value: "last", label: "Last week" },
+          { value: "month", label: "This month" }, { value: "all", label: "All" }]} />
+      </div>
+      <Alert>{error}</Alert>
+      <HisabView h={data} onRemove={remove} />
+      <Card title="Record a payment">
+        {msg && <Alert tone={msg.tone} onClose={() => setMsg(null)}>{msg.text}</Alert>}
+        <form onSubmit={record} className="dist-form">
+          <div className="form-grid">
+            <Field label="Amount ₹"><input inputMode="decimal" required value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></Field>
+            <Field label="Type">
+              <select value={pay.kind} onChange={(e) => setPay({ ...pay, kind: e.target.value })}>
+                <option value="payment">Payment for work</option><option value="advance">Advance</option>
+              </select>
+            </Field>
+            <Field label="Paid by">
+              <select value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })}>
+                <option value="">Not saying</option>{(data?.modes || []).map((x) => <option key={x}>{x}</option>)}
+              </select>
+            </Field>
+            <Field label="Paid on"><input type="date" value={pay.date || data?.today || ""} max={data?.today} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></Field>
+            <Field label="Note" className="span-3"><input value={pay.note} maxLength={300} onChange={(e) => setPay({ ...pay, note: e.target.value })} /></Field>
+          </div>
+          <div><Button type="submit" loading={busy}>Save payment</Button></div>
+        </form>
+      </Card>
+    </>
   );
 }

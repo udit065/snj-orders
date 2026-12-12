@@ -20,6 +20,10 @@ const STAFF_NAV = [
   { to: "/godowns", label: "Who holds what" },
   { to: "/data-map", label: "Data map" },
 ];
+const MAKER_NAV = [
+  { to: "/", label: "Home", end: true },
+  { to: "/hisab", label: "Hisab" },
+];
 const DISTRIBUTOR_NAV = [
   { to: "/", label: "Home", end: true },
   { to: "/news", label: "What's new" },
@@ -33,30 +37,31 @@ const DISTRIBUTOR_NAV = [
 
 export default function AppShell({ user, syncedAt, onSignOut, children }) {
   const distributor = user.role === "distributor";
-  const nav = distributor ? DISTRIBUTOR_NAV : STAFF_NAV;
+  const maker = user.role === "maker";
+  const nav = maker ? MAKER_NAV : distributor ? DISTRIBUTOR_NAV : STAFF_NAV;
   const t = useT();
   const { lang, setLang } = useLang();
   return (
     <div className="shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>{distributor ? t("Distributor") : "Orders"}</span></NavLink>
+          <NavLink to="/" className="brand"><span className="brand-mark">SNJ</span><span>{maker ? t("Maker") : distributor ? t("Distributor") : "Orders"}</span></NavLink>
           <nav className="nav">
             {nav.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? "on" : "")}>{t(n.label)}</NavLink>)}
           </nav>
           <div className="user">
             <span className="avatar" aria-hidden="true">{(user.name || "?")[0].toUpperCase()}</span>
             <span className="user-name">{user.name}</span>
-            {distributor && <button className="lang-btn" onClick={() => setLang(lang === "hi" ? "en" : "hi")}
+            {(distributor || maker) && <button className="lang-btn" onClick={() => setLang(lang === "hi" ? "en" : "hi")}
                                     aria-label="Language / भाषा">{lang === "hi" ? "English" : "हिंदी"}</button>}
             <button className="link-btn" onClick={onSignOut}>{t("Sign out")}</button>
           </div>
         </div>
       </header>
-      <div className="syncbar">
+      {!maker && <div className="syncbar">
         <span className="dot" aria-hidden="true" /> {t("Copied from Tally")} {syncedAt ? niceTime(syncedAt) : t("never")}
         <span className="muted"> · {t("updates every few minutes")}</span>
-      </div>
+      </div>}
       <main className="content">{children}</main>
     </div>
   );

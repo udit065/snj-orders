@@ -9,6 +9,7 @@ const datamap = require("./datamap");
 const production = require("./production");
 const makers = require("./makers");
 const work = require("./work");
+const hisab = require("./hisab");
 const { STATUS_LABEL, withProgress, statusOf, groupByItem, listOrders, refreshProgress } = require("./orders");
 const portal = require("./portal");
 const notices = require("./notices");
@@ -30,7 +31,7 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
       req.session = null;
       return res.status(401).json({ detail: "Please sign in." });
     }
-    req.user = { username: u.username, name: u.name || u.username, role: u.role || "staff", parties: u.parties || [] };
+    req.user = { username: u.username, name: u.name || u.username, role: u.role || "staff", parties: u.parties || [], maker: u.maker || null };
     next();
   };
   const requireStaff = (req, res, next) => (req.user.role === "staff" ? next()
@@ -122,6 +123,7 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
   app.use("/api", production.routes({ requireLogin, requireStaff }));
   app.use("/api", makers.routes({ requireLogin, requireStaff }));
   app.use("/api", work.routes({ requireLogin, requireStaff }));
+  app.use("/api", hisab.routes({ requireLogin, requireStaff }));
   app.use("/api", staffRoutes({ requireLogin, requireStaff }));
 
   app.use("/api", (req, res) => res.status(404).json({ detail: "Page not found." }));
