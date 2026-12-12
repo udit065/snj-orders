@@ -113,7 +113,9 @@ def test_survey_reads_what_the_data_map_needs():
     assert 'NAME="SNJTypes"' in count and "Sales Order" not in count
     assert s["last_entry"] == "2026-10-20" and s["flows_ok"] is True
     flow = next(x for x in sent if 'NAME="SNJFlow"' in x)
-    assert '$$Date:"20260920"' in flow and '$$Date:"20261020"' in flow  # 30 days back from the last entry
+    assert '$$Date:"20261013"' in flow and '$$Date:"20261020"' in flow  # a week back from the last entry
+    money = next(x for x in sent if 'NAME="SNJMoney"' in x)
+    assert '$$Date:"20260905"' in money and '$$Date:"20261020"' in money  # 45 days back from the last entry
     f = {x["name"]: x for x in s["flows"]}
     assert vt["Stock Journal-Cutting"]["count"] == 1  # counted by its name, though it's a Stock Journal
     cut = f["Stock Journal-Cutting"]

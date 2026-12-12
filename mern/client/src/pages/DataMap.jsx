@@ -157,7 +157,7 @@ export default function DataMap() {
           ) : <EmptyState title="No job work voucher types">Lots sent to makers aren't recorded in Tally.</EmptyState>}
         </Card>
 
-        {s.makers_ok && <Card title={`Makers and how they're paid, last ${s.days} days`} padded={false}>
+        {s.makers_ok && <Card title={`Makers and how they're paid, ${s.money_days || s.days} days to ${niceDate(s.last_entry) || "today"}`} padded={false}>
           <DataTable rows={s.makers} rowKey={(m) => m.name}
             columns={[
               { key: "name", label: "Maker" },

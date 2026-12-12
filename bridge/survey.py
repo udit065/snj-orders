@@ -28,7 +28,8 @@ COUNTED_BASES = JOB_WORK_BASES | {"Stock Journal"}
 STEP_WORDS = re.compile(r"job\s*-?\s*work|cutt|stitch|silai|dy(e)?ing|press|pack|issue|challan|transfer|finish|embroid|print", re.I)
 JOB_WORDS = re.compile(r"job\s*-?\s*work|cutt|stitch|silai|dy(e)?ing|press|pack|embroid|print", re.I)
 MAX_SAMPLES = 20
-FLOW_DAYS = 30  # the detailed read of production vouchers is heavier, so it covers fewer days
+FLOW_DAYS = 7  # the detailed read of production vouchers is heavy (all items and godowns), so a week
+MONEY_DAYS = 45  # purchases, journals and payments: enough for several payments to each maker
 # A maker's group, and an expense ledger that pays for making ("Stitching Charges", "Wages(Cutter)").
 MAKER_GROUP_WORDS = re.compile(r"job|fabricat|karigar|thek|maker|stitch|cutt", re.I)
 CHARGE_WORDS = re.compile(r"job|stitch|silai|sila|cutt|katai|kataai|pack|press|labou?r|fabricat|making|karigar|thek|wage|dy(e)?ing", re.I)
@@ -325,10 +326,10 @@ def read(post, company, days=90, today=None):
 
     # How goods move: for every production step used, who and which godowns it goes from and to.
     used = {n for n in counted if counts.get(n)}
+    # A test copy of a company stops at the day it was made: look back from its last entry.
+    flow_end = dt.date.fromisoformat(last) if last else today
     flows, flows_ok = [], not used
     if used:
-        # A test copy of a company stops at the day it was made: look back from its last entry.
-        flow_end = dt.date.fromisoformat(last) if last else today
         flow_start = flow_end - dt.timedelta(days=min(days, FLOW_DAYS))
         for variant in FLOW_VARIANTS:
             try:
@@ -349,7 +350,8 @@ def read(post, company, days=90, today=None):
     if money_types:
         for narration in (True, False):  # a build that doesn't know Narration answers zero rows
             try:
-                root = post(money_request(money_types, start, today, company, narration))
+                root = post(money_request(money_types, flow_end - dt.timedelta(days=min(days, MONEY_DAYS)), flow_end,
+                                          company, narration))
             except tally.TallyError as e:
                 if "Could not reach" in str(e):
                     raise
@@ -378,7 +380,7 @@ def read(post, company, days=90, today=None):
         "stock_groups": stock_groups, "categories": categories, "units": units, "items": items,
         "godowns": godowns, "creditors": creditors, "voucher_types": voucher_types,
         "counts_ok": counts_ok, "job_work_samples": samples, "flows_ok": flows_ok, "flows": flows,
-        "flow_days": min(days, FLOW_DAYS), "last_entry": last,
+        "flow_days": min(days, FLOW_DAYS), "money_days": min(days, MONEY_DAYS), "last_entry": last,
         "makers_ok": makers_ok, "charge_ledgers": charge_ledgers, "makers": makers[:300],
         "charge_samples": charge_samples, "rate_basis": basis,
         "bom": (bom or [])[:200], "bom_items": None if bom is None else len({b["item"] for b in bom}), "notes": notes,
