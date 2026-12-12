@@ -35,16 +35,24 @@ REPLIES = {
                    '<VOUCHERTYPE NAME="Material Out"><PARENT>Material Out</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Stitching Out"><PARENT>Material Out</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Job Work Out Order"><PARENT>Job Work Out Order</PARENT></VOUCHERTYPE>'
+                   '<VOUCHERTYPE NAME="Stock Journal-Cutting"><PARENT>Stock Journal</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Journal"><PARENT>Journal</PARENT></VOUCHERTYPE>'
                    '<VOUCHERTYPE NAME="Payment"><PARENT>Payment</PARENT></VOUCHERTYPE>',
-    "SNJCount": '<VOUCHER><VOUCHERTYPENAME>Sales Order</VOUCHERTYPENAME></VOUCHER>'
-                '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME></VOUCHER>'
-                '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME></VOUCHER>',
-    "SNJJobWork": '<VOUCHER><DATE>20261020</DATE><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME>'
-                  '<VOUCHERNUMBER>SO-1</VOUCHERNUMBER><PARTYLEDGERNAME>Ramesh Stitching</PARTYLEDGERNAME>'
-                  '<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>Cut Bra Panel</STOCKITEMNAME>'
-                  '<BATCHALLOCATIONS.LIST><GODOWNNAME>At Ramesh Stitching</GODOWNNAME></BATCHALLOCATIONS.LIST>'
-                  '</ALLINVENTORYENTRIES.LIST></VOUCHER>',
+    "SNJCount": '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME><DATE>20261020</DATE></VOUCHER>'
+                '<VOUCHER><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME><DATE>20261012</DATE></VOUCHER>'
+                '<VOUCHER><VOUCHERTYPENAME>Stock Journal-Cutting</VOUCHERTYPENAME><DATE>20261018</DATE></VOUCHER>',
+    "SNJFlow": '<VOUCHER><DATE>20261020</DATE><VOUCHERTYPENAME>Stitching Out</VOUCHERTYPENAME>'
+               '<VOUCHERNUMBER>SO-1</VOUCHERNUMBER><PARTYLEDGERNAME>Ramesh Stitching</PARTYLEDGERNAME>'
+               '<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>Cut Bra Panel</STOCKITEMNAME><ACTUALQTY> 50 Doz</ACTUALQTY>'
+               '<BATCHALLOCATIONS.LIST><GODOWNNAME>At Ramesh Stitching</GODOWNNAME><BATCHNAME>Lot 44</BATCHNAME>'
+               '</BATCHALLOCATIONS.LIST></ALLINVENTORYENTRIES.LIST></VOUCHER>'
+               '<VOUCHER><DATE>20261018</DATE><VOUCHERTYPENAME>Stock Journal-Cutting</VOUCHERTYPENAME>'
+               '<VOUCHERNUMBER>SJC-9</VOUCHERNUMBER><NARRATION>Lot 44</NARRATION>'
+               '<INVENTORYENTRIESOUT.LIST><STOCKITEMNAME>Cotton Lycra 160</STOCKITEMNAME><ACTUALQTY> 60 Kg</ACTUALQTY>'
+               '<BATCHALLOCATIONS.LIST><GODOWNNAME>Cutting Floor</GODOWNNAME></BATCHALLOCATIONS.LIST></INVENTORYENTRIESOUT.LIST>'
+               '<INVENTORYENTRIESIN.LIST><STOCKITEMNAME>Cut Bra Panel</STOCKITEMNAME><ACTUALQTY> 50 Doz</ACTUALQTY>'
+               '<BATCHALLOCATIONS.LIST><GODOWNNAME>Cut Stock</GODOWNNAME></BATCHALLOCATIONS.LIST></INVENTORYENTRIESIN.LIST>'
+               '</VOUCHER>',
 }
 LE = '<ALLLEDGERENTRIES.LIST><LEDGERNAME>{}</LEDGERNAME><AMOUNT>{}</AMOUNT>{}</ALLLEDGERENTRIES.LIST>'
 BILL = '<BILLALLOCATIONS.LIST><BILLTYPE>{}</BILLTYPE></BILLALLOCATIONS.LIST>'
@@ -103,9 +111,18 @@ def test_survey_reads_what_the_data_map_needs():
     assert vt["Sales Order"]["count"] is None and s["counts_ok"] is True  # only job work types are counted
     count = next(x for x in sent if 'NAME="SNJCount"' in x)
     assert 'NAME="SNJTypes"' in count and "Sales Order" not in count
-    assert s["job_work_samples"] == [{"date": "2026-10-20", "type": "Stitching Out", "number": "SO-1",
-                                      "party": "Ramesh Stitching",
-                                      "lines": [{"item": "Cut Bra Panel", "godowns": ["At Ramesh Stitching"]}]}]
+    assert s["last_entry"] == "2026-10-20" and s["flows_ok"] is True
+    flow = next(x for x in sent if 'NAME="SNJFlow"' in x)
+    assert '$$Date:"20260920"' in flow and '$$Date:"20261020"' in flow  # 30 days back from the last entry
+    f = {x["name"]: x for x in s["flows"]}
+    assert vt["Stock Journal-Cutting"]["count"] == 1  # counted by its name, though it's a Stock Journal
+    cut = f["Stock Journal-Cutting"]
+    assert (cut["from"], cut["to"], cut["items_out"], cut["items_in"]) == (
+        [("Cutting Floor", 1)], [("Cut Stock", 1)], [("Cotton Lycra 160", 1)], [("Cut Bra Panel", 1)])
+    out = f["Stitching Out"]
+    assert out["parties"] == [("Ramesh Stitching", 1)] and out["batches"] == [("Lot 44", 1)] and out["units"] == ["Doz"]
+    assert out["samples"][0]["lines"] == [{"side": "moved", "item": "Cut Bra Panel", "qty": 50.0, "unit": "Doz",
+                                           "godowns": ["At Ramesh Stitching"]}]
     assert s["bom"] == [{"item": "001 SPORT BRA", "list": "Default", "per_qty": 1.0, "per_unit": "Doz",
                          "components": [{"item": "Cotton Lycra 160", "qty": 1.25, "unit": "Kg"}]}]  # scrap left out
     assert s["bom_items"] == 1
@@ -123,6 +140,7 @@ def test_survey_reads_what_the_data_map_needs():
     assert not any(f in x for x in sent if 'NAME="SNJMoney"' not in x for f in ("Amount", "ClosingBalance", "Rate"))
     text = "\n".join(survey.summary(s))
     assert "Items: 2 in 2 stock groups, 1 kept by batch" in text and "Stitching Out (2)" in text
+    assert "parties: Ramesh Stitching (1)" in text and "Ramesh Stitching: Stitching Charges" in text
 
 
 def test_survey_falls_back_when_tally_doesnt_know_a_field():
@@ -155,7 +173,7 @@ def test_no_job_work_types_means_no_job_work_request():
                                    '</VOUCHERTYPE></ENVELOPE>')
         return post(xml)
     s = survey.read(without_job_work, "Test", today=dt.date(2026, 10, 31))
-    assert s["job_work_samples"] == [] and not any("SNJJobWork" in x for x in sent)
+    assert s["flows"] == [] and not any("SNJFlow" in x for x in sent)
 
 
 @pytest.fixture()
