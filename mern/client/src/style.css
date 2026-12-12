@@ -345,3 +345,24 @@ input[type="date"] { min-width: 140px; }
 .findings li { align-items: flex-start; line-height: 1.45; }
 .findings .badge { flex-shrink: 0; white-space: nowrap; }
 .flows li { align-items: flex-start; line-height: 1.5; }
+
+/* Makers */
+.alert-warn { background: var(--warn-soft, #fff7e6); color: var(--warn, #9a5b00); border-color: #fde2b0; }
+.picks li { padding: 0; }
+.pick { display: flex; gap: 12px; align-items: center; width: 100%; padding: 11px 16px; cursor: pointer; min-height: 48px; }
+.pick > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick input { width: 20px; height: 20px; flex: none; }
+.card-foot .btn + .btn { margin-left: 8px; }
+.rates { border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; }
+.rates legend { padding: 0 4px; font-weight: 600; }
+.rate-row { display: grid; grid-template-columns: 2fr 2fr 1fr 1.2fr auto; gap: 8px; align-items: center; }
+@media (max-width: 640px) {
+  .rate-row { grid-template-columns: 1fr 1fr; }
+  .rate-row input:nth-child(2) { grid-column: span 2; order: 3; }
+}
+.list li.stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+@media (max-width: 640px) {
+  .rate-row > :nth-child(1) { order: 1; } .rate-row > :nth-child(3) { order: 2; }
+  .rate-row > :nth-child(2) { order: 3; grid-column: span 2; }
+  .rate-row > :nth-child(4) { order: 4; } .rate-row > :nth-child(5) { order: 5; justify-self: end; }
+}
