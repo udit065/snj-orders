@@ -2,6 +2,7 @@
 // The bridge sends vouchers a period at a time, and balances with Tally's open bills every half hour.
 const express = require("express");
 const db = require("./db");
+const { lrSet } = require("./lr");
 const { today } = require("./orders");
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -197,12 +198,13 @@ function routes({ requireLogin, requireStaff }) {
     const open = new Map((await openBills([req.party])).get(req.party).map((b) => [b.ref, b]));
     const invoices = await db.AcctEntry.find({ party: req.party, base: "Sales" }, { lines: 0 }).sort({ date: -1, number: -1 }).lean();
     const now = today();
+    const lr = await lrSet([req.party]);
     let rows = invoices.map((e) => {
       const nb = (e.bills || []).find((b) => b.type === "New Ref");
       const o = open.get(nb ? nb.ref : e.number);
       const due = o ? o.due_date : addDays(e.date, nb?.credit_days ?? 0);
       const pending = o ? round2(o.amount) : 0;
-      return { ...entryView(e), pending, due_date: due, days_late: pending > 0 ? Math.max(0, daysBetween(due, now)) : 0,
+      return { ...entryView(e), has_lr: lr.has(`${e.party}|${e.number}`), pending, due_date: due, days_late: pending > 0 ? Math.max(0, daysBetween(due, now)) : 0,
                state: pending <= 0 ? "paid" : pending < e.amount - 0.5 ? "part" : "unpaid" };
     });
     if (status === "open") rows = rows.filter((b) => b.pending > 0);
@@ -217,7 +219,9 @@ function routes({ requireLogin, requireStaff }) {
     const a = await db.PartyAccount.findOne({ name: e.party }).lean();
     const masters = await db.Masters.findById("tally", { customers: 1 }).lean();
     const customer = masters?.customers.find((c) => c.name === e.party);
-    res.json({ ...entryView(e), lines: e.lines, gstin: customer?.gstin || "", credit_days: a?.credit_days ?? null });
+    const lr = await lrSet([e.party]);
+    res.json({ ...entryView(e), lines: e.lines, gstin: customer?.gstin || "", credit_days: a?.credit_days ?? null,
+               has_lr: lr.has(`${e.party}|${e.number}`) });
   });
 
   // Statement: opening balance on `from`, every voucher to `to`, running balance, closing.

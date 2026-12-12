@@ -99,6 +99,8 @@ const HI = {
   "Tax, freight and rounding": "टैक्स, भाड़ा और राउंडिंग", "Bill total": "कुल बिल",
   "A copy of the bill as recorded in SNJ's Tally. The signed tax invoice is the original.": "यह SNJ के Tally में दर्ज बिल की कॉपी है। साइन किया हुआ टैक्स इनवॉइस ही असली है।",
   "Recent bills": "हाल के बिल", "see bills to pay": "देने वाले बिल देखें",
+  "More": "और", "Menu": "मेन्यू", "Order": "ऑर्डर",
+  "See LR copy": "LR कॉपी देखें", "LR copy": "LR कॉपी",
   // maker app
   "Maker": "कारीगर", "Hisab": "हिसाब", "SNJ owes you": "SNJ पर आपका बाकी", "You have been paid {amount} extra": "आपको {amount} ज़्यादा मिल चुका है",
   "All settled": "पूरा हिसाब बराबर", "See hisab →": "हिसाब देखें →", "With you now": "अभी आपके पास",
