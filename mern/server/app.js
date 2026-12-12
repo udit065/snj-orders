@@ -10,6 +10,7 @@ const production = require("./production");
 const makers = require("./makers");
 const work = require("./work");
 const hisab = require("./hisab");
+const scorecard = require("./scorecard");
 const { STATUS_LABEL, withProgress, statusOf, groupByItem, listOrders, refreshProgress } = require("./orders");
 const portal = require("./portal");
 const notices = require("./notices");
@@ -124,6 +125,7 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
   app.use("/api", makers.routes({ requireLogin, requireStaff }));
   app.use("/api", work.routes({ requireLogin, requireStaff }));
   app.use("/api", hisab.routes({ requireLogin, requireStaff }));
+  app.use("/api", scorecard.routes({ requireLogin, requireStaff }));
   app.use("/api", staffRoutes({ requireLogin, requireStaff }));
 
   app.use("/api", (req, res) => res.status(404).json({ detail: "Page not found." }));

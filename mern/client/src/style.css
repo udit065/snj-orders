@@ -398,3 +398,7 @@ input[type="date"] { min-width: 140px; }
 .login-row { display: grid; grid-template-columns: minmax(0, 320px) auto; gap: 12px; align-items: end; }
 @media (max-width: 640px) { .login-row { grid-template-columns: 1fr; } }
 .section-title { font-size: 18px; margin: 24px 0 10px; }
+.prod-tabs { display: flex; gap: 4px; overflow-x: auto; margin: -4px 0 14px; padding-bottom: 2px; scrollbar-width: none; }
+.prod-tabs a { white-space: nowrap; padding: 7px 12px; border-radius: 999px; color: var(--muted); font-weight: 500; font-size: 14px; text-decoration: none; }
+.prod-tabs a.on { background: var(--brand-soft); color: var(--brand); }
+.prod-tabs a:hover { text-decoration: none; color: var(--brand); }

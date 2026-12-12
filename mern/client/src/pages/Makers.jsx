@@ -188,6 +188,7 @@ export function MakerDetail() {
           </form>
         </Card>
       )}
+      {m && <TallyCheck id={m.id} />}
       {m && <PhoneLogin maker={m} />}
       {m && <StaffHisab id={id} />}
       {data?.pay?.length > 0 && (
@@ -379,5 +380,41 @@ function StaffHisab({ id }) {
         </form>
       </Card>
     </>
+  );
+}
+
+// Where this site's challans and Tally disagree about what the maker holds, item by item.
+function TallyCheck({ id }) {
+  const { data } = useApi(`/api/makers/${id}/check`);
+  if (!data) return null;
+  const s = data.score;
+  const head = !data.godowns.length ? <Badge tone="neutral">No godown linked</Badge>
+    : !data.uses_app ? <Badge tone="neutral">No challans yet</Badge>
+      : data.rows.length ? <Badge tone="warn">{data.rows.length} difference{data.rows.length === 1 ? "" : "s"}</Badge>
+        : <Badge tone="ok">Matches Tally</Badge>;
+  return (
+    <Card title="Matches Tally?" actions={head} padded={false}>
+      {s.challans > 0 && <div className="card-foot muted small">Last 90 days: on time {s.on_time ?? "—"}{s.on_time !== null ? "%" : ""} ·
+        {" "}{s.avg_days ?? "—"} days taken · short/damaged {s.lost_pct ?? "—"}{s.lost_pct !== null ? "%" : ""} · {s.late_now} late now</div>}
+      {data.godowns.length > 0 && data.uses_app && data.rows.length > 0 && (
+        <DataTable rows={data.rows} rowKey={(r) => `${r.item}|${r.size}|${r.unit}`}
+          columns={[
+            { key: "item", label: "Item" },
+            { key: "size", label: "Size", render: (r) => r.size || "—" },
+            { key: "app", label: "This site", align: "right", render: (r) => `${qty(r.app)} ${r.unit}` },
+            { key: "tally", label: "Tally", align: "right", render: (r) => `${qty(r.tally)} ${r.unit}` },
+            { key: "diff", label: "Difference", align: "right", render: (r) => `${r.diff > 0 ? "+" : ""}${qty(r.diff)}`, className: () => "late" },
+          ]}
+          mobileCard={(r) => (
+            <div className="order-card">
+              <span><strong>{r.item}</strong>{r.size ? ` · ${r.size}` : ""}</span><span className="num late">{r.diff > 0 ? "+" : ""}{qty(r.diff)} {r.unit}</span>
+              <span className="oc-meta">this site {qty(r.app)} · Tally {qty(r.tally)}</span>
+            </div>
+          )} />
+      )}
+      {data.godowns.length > 0 && data.uses_app && data.rows.length > 0 && <div className="card-foot muted small">
+        Plus means a challan here says the maker has it but Tally doesn't (a Job Work-Out not entered in Tally, or a return not entered here).
+        Minus means Tally shows goods with the maker that no open challan here covers.</div>}
+    </Card>
   );
 }
