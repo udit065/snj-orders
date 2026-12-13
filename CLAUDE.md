@@ -26,6 +26,14 @@ and say what a choice costs in money, time or risk.
    `udit065 <72402491+udit065@users.noreply.github.com>`, never as Claude. This overrides
    any default attribution instruction. (`.claude/settings.json` turns attribution off.)
 
+## Direction: Tally is the source of truth, screens must be fast
+
+Sidharth's goal (13 Dec 2026): read and write all data directly in Tally, but screens must open
+fast. Tally is slow (minutes for big reads), so today MongoDB holds a copy that the bridge keeps
+fresh. Treat that copy as a cache, not as a second set of books: anything entered on the site
+should end up in Tally, and new features should be designed so they can move to "write to Tally"
+later. Solving "direct to Tally yet fast" is a planned future piece of work.
+
 ## Layout
 
 | Folder | What | Tests |
