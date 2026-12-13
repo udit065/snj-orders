@@ -220,7 +220,7 @@ function routes({ requireLogin, requireStaff }) {
     const parties = [...new Set((Array.isArray(body.parties) ? body.parties : []).map((p) => String(p).trim()).filter(Boolean))];
     const password = String(body.password || "");
     const problems = [];
-    if (!/^[6-9]\d{9}$/.test(phone)) problems.push("Enter a 10-digit mobile number.");
+    if (!/^[6-9]\d{9}$/.test(phone)) problems.push("Enter a real 10-digit Indian mobile number (it starts with 6, 7, 8 or 9).");
     if (!name) problems.push("Enter the distributor's name.");
     if (!parties.length) problems.push("Link at least one Tally customer.");
     const known = new Set(await partyChoices());
