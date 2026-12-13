@@ -276,4 +276,4 @@ function routes({ requireLogin, requireStaff }) {
   return r;
 }
 
-module.exports = { routes, Lot, Challan, Counter, readLines, pending, status, readReturn, rateFor, earned, lotBalance, numbered };
+module.exports = { routes, nextNumber, todayIST, addDays, Lot, Challan, Counter, readLines, pending, status, readReturn, rateFor, earned, lotBalance, numbered };

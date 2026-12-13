@@ -25,6 +25,7 @@ import Account from "./pages/Account.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Bill from "./pages/Bill.jsx";
 import DataMap from "./pages/DataMap.jsx";
+import Demo from "./pages/Demo.jsx";
 import Godowns, { GodownDetail } from "./pages/Godowns.jsx";
 import Makers, { MakerDetail } from "./pages/Makers.jsx";
 import Challans, { NewChallan, ChallanDetail, Lots, LotDetail } from "./pages/Work.jsx";
@@ -32,6 +33,7 @@ import MakerHome, { MakerHisab } from "./pages/maker/MakerHome.jsx";
 import Scorecard from "./pages/Scorecard.jsx";
 import Tracker, { TrackerDetail } from "./pages/Tracker.jsx";
 
+const toStart = <Route path="/login" element={<Navigate to="/" replace />} />;
 const notFound = <Route path="*" element={<EmptyState title="Page not found"><Link to="/">Back to the start</Link></EmptyState>} />;
 
 export default function App() {
@@ -69,6 +71,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<MakerHome />} />
             <Route path="/hisab" element={<MakerHisab />} />
+            {toStart}
             {notFound}
           </Routes>
         ) : user.role === "distributor" ? (
@@ -84,6 +87,7 @@ export default function App() {
             <Route path="/catalogue" element={<Catalogue />} />
             <Route path="/account" element={<Account />} />
             <Route path="/bill/:id" element={<Bill />} />
+            {toStart}
             {notFound}
           </Routes>
         ) : (
@@ -100,6 +104,7 @@ export default function App() {
             <Route path="/catalogue" element={<Catalogue />} />
             <Route path="/distributors" element={<Distributors />} />
             <Route path="/data-map" element={<DataMap />} />
+            <Route path="/demo" element={<Demo />} />
             <Route path="/challans" element={<Challans />} />
             <Route path="/challans/new" element={<NewChallan />} />
             <Route path="/challans/:id" element={<ChallanDetail />} />
@@ -115,6 +120,7 @@ export default function App() {
             <Route path="/accounts" element={<Accounts />} />
             <Route path="/account" element={<Account />} />
             <Route path="/bill/:id" element={<Bill />} />
+            {toStart}
             {notFound}
           </Routes>
         )}

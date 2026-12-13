@@ -259,4 +259,4 @@ function routes({ requireLogin, requireStaff }) {
   return r;
 }
 
-module.exports = { routes, Maker, cleanName, nameScore, kindOf, displayName, suggest, cleanPhone, readMaker, KINDS };
+module.exports = { routes, tallyNames, Maker, cleanName, nameScore, kindOf, displayName, suggest, cleanPhone, readMaker, KINDS };

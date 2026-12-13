@@ -258,6 +258,6 @@ async function authenticate(username, password) {
 }
 
 module.exports = {
-  Order, Fulfilment, User, Masters, Change, OrderPhoto, Notice, Post, Catalogue, AcctEntry, PartyAccount, OpenBill, BalanceConfirm, setMeta, getMeta, replaceAll, finishFull, hasFull,
+  Order, Fulfilment, User, Meta, Masters, Change, OrderPhoto, Notice, Post, Catalogue, AcctEntry, PartyAccount, OpenBill, BalanceConfirm, setMeta, getMeta, replaceAll, finishFull, hasFull,
   setUser, setDistributor, setMakerLogin, makerLogin, authenticate, saveFile, sendFile, deleteFile,
 };

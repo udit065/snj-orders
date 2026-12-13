@@ -462,3 +462,6 @@ input[type="date"] { min-width: 140px; }
   .more-list a.on { background: var(--brand-soft); color: var(--brand); }
 }
 @media print { .bottom-tabs, .more-sheet { display: none !important; } }
+.demo-list { margin: 8px 0 16px; padding-left: 20px; line-height: 1.7; }
+.demo-pw { font-family: ui-monospace, monospace; font-size: 1.1em; letter-spacing: .03em; }
+.mono { font-family: ui-monospace, monospace; }

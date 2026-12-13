@@ -15,7 +15,7 @@ const STAFF_GROUPS = [
     { to: "/accounts", label: "Accounts" }, { to: "/payments", label: "Payments" }, { to: "/claims", label: "Claims" }] },
   { label: "Distributors", links: [
     { to: "/distributors", label: "Logins" }, { to: "/news", label: "News" }, { to: "/catalogue", label: "Catalogue" }] },
-  { label: "Setup", links: [{ to: "/data-map", label: "Data map" }] },
+  { label: "Setup", links: [{ to: "/data-map", label: "Data map" }, { to: "/demo", label: "Demo data" }] },
 ];
 const MAKER_NAV = [
   { to: "/", label: "Home", end: true },
