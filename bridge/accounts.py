@@ -60,14 +60,14 @@ def parse_balances(groups_root, ledgers_root):
 
 # --- open bills -------------------------------------------------------------------
 
-def bills_request(to_date, company=None):
-    """Tally's own Bills Receivable report: every customer bill not yet fully paid."""
+def bills_request(to_date, company=None, report="Bills Receivable"):
+    """Tally's own Bills Receivable (or Bills Payable) report: every bill not yet fully paid."""
     statics = "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>"
     if company:
         statics += f"<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>"
     statics += f"<SVTODATE>{to_date:%Y%m%d}</SVTODATE>"
     return ("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST>"
-            "<TYPE>Data</TYPE><ID>Bills Receivable</ID></HEADER><BODY><DESC>"
+            f"<TYPE>Data</TYPE><ID>{report}</ID></HEADER><BODY><DESC>"
             f"<STATICVARIABLES>{statics}</STATICVARIABLES></DESC></BODY></ENVELOPE>")
 
 
@@ -95,6 +95,7 @@ _ITEMS = ("AllInventoryEntries.StockItemName, AllInventoryEntries.ActualQty, All
           " AllInventoryEntries.Rate, AllInventoryEntries.Amount, AllInventoryEntries.BatchAllocations")
 _HEAD = "Guid, Date, VoucherTypeName, VoucherNumber, PartyLedgerName"
 FETCH_VARIANTS = {
+    "full": f"{_HEAD}, Reference, Narration, IsCancelled, IsOptional, {_SHIP}, {_LEDGER}, {_ITEMS}",
     "rich": f"{_HEAD}, Reference, Narration, IsCancelled, {_SHIP}, {_LEDGER}, {_ITEMS}",
     "plain": f"{_HEAD}, Reference, Narration, IsCancelled, {_LEDGER}, {_ITEMS}",
     "lean": f"{_HEAD}, {_LEDGER}",
@@ -124,7 +125,7 @@ def parse_vouchers(root, base_types, customers):
     """One entry per voucher and customer, with what it did to their balance."""
     out = []
     for v in root.iter("VOUCHER"):
-        if _text(v, "ISCANCELLED") == "Yes" or _text(v, "ISDELETED") == "Yes":
+        if any(_text(v, t) == "Yes" for t in ("ISCANCELLED", "ISDELETED", "ISOPTIONAL")):
             continue
         vtype = _text(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", "")
         base = base_types.get(vtype, vtype)

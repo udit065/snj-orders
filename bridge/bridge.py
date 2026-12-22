@@ -25,12 +25,14 @@ import logging.handlers
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import accounts  # noqa: E402
 import production  # noqa: E402
+import registers  # noqa: E402
 import survey  # noqa: E402
 import tally  # noqa: E402
 import writer  # noqa: E402
@@ -169,7 +171,7 @@ def send_window(cfg, orders, fulfilments, start, end):
 
 
 def bridge_call(cfg, path, body=None):
-    """The website's /api/bridge endpoints: masters, new orders, accounts."""
+    """The website's /api/bridge endpoints: masters, new orders, accounts, dashboard."""
     data = None if body is None else json.dumps(body).encode("utf-8")
     headers = {"Content-Type": "application/json", "Authorization": f'Bearer {cfg["token"]}'}
     if data and len(data) > 100_000:
@@ -178,6 +180,19 @@ def bridge_call(cfg, path, body=None):
     req = urllib.request.Request(cfg["website_url"] + "/api/bridge/" + path, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=300) as resp:
         return json.loads(resp.read())
+
+
+def dashboard_call(cfg, path, body):
+    """A post only the newer website understands. An older one answers "not found": then the rest
+    of the copy goes on as before, and the next nightly copy sends this again. True when taken."""
+    try:
+        bridge_call(cfg, path, body)
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        log.warning("The website doesn't take %s yet; update the website first", path)
+        return False
 
 
 def read_masters(cfg, company):
@@ -326,52 +341,141 @@ def sync_production(cfg, state, types, deadline):
 _acct_variants = list(accounts.FETCH_VARIANTS)
 
 
-def read_balances(cfg):
-    def get(kind, fields):
-        return tally.post(cfg["tally_url"], tally.masters_request(kind, fields, cfg["company"]), cfg["timeout"])
-    groups = get("Group", ["Name", "Parent"])
+def get_masters(cfg, kind, fields):
+    return tally.post(cfg["tally_url"], tally.masters_request(kind, fields, cfg["company"]), cfg["timeout"])
+
+
+def read_all_balances(cfg):
+    """(customers' balances, suppliers' balances), both out of the same Tally reply."""
+    groups = get_masters(cfg, "Group", ["Name", "Parent"])
     for fields in accounts.BALANCE_FIELDS:
         try:
-            parties = accounts.parse_balances(groups, get("Ledger", fields))
+            ledgers = get_masters(cfg, "Ledger", fields)
         except tally.TallyError:
             continue
+        parties = accounts.parse_balances(groups, ledgers)
         if parties:
-            return parties
-    return []
+            return parties, registers.parse_supplier_balances(groups, ledgers)
+    return [], []
 
 
-def read_bills(cfg):
+def read_balances(cfg):
+    return read_all_balances(cfg)[0]
+
+
+def read_bills(cfg, report="Bills Receivable"):
+    """None when the report didn't come, so an unread report is never taken for "no bills"."""
     try:
-        return accounts.parse_bills(tally.post(cfg["tally_url"], accounts.bills_request(dt.date.today(), cfg["company"]),
+        return accounts.parse_bills(tally.post(cfg["tally_url"], accounts.bills_request(dt.date.today(), cfg["company"], report),
                                                cfg["timeout"]))
     except tally.TallyError as e:
-        log.warning("Tally's Bills Receivable report didn't come (%s); the website works bills out itself", e)
-        return []
+        log.warning("Tally's %s report didn't come (%s)", report, e)
+        return None
+
+
+def send_ledgers(cfg, state):
+    """Once a day: every ledger with its group (agent), state, GSTIN, phone and address."""
+    if time.time() - state.get("ledgers_at", 0) < 24 * 3600:
+        return
+    # Marked as nearly a day old first, so a failed read is tried again in an hour, not every round.
+    state["ledgers_at"] = time.time() - 23 * 3600
+    save_state(cfg, state)
+    groups = get_masters(cfg, "Group", ["Name", "Parent"])
+    for fields in registers.LEDGER_FIELDS:
+        try:
+            ledgers = registers.parse_ledgers(groups, get_masters(cfg, "Ledger", fields))
+        except tally.TallyError as e:
+            if "Could not reach" in str(e):
+                raise
+            continue
+        if ledgers:
+            if not dashboard_call(cfg, "ledgers", {"ledgers": ledgers}):
+                return
+            state["ledgers_at"] = time.time()
+            save_state(cfg, state)
+            log.info("Sent %d ledgers for the dashboard (fields: %s)", len(ledgers), ", ".join(fields))
+            return
 
 
 def account_types(types):
     base = dict(types[0])
-    names = {n for n, b in base.items() if b in accounts.ACCOUNT_BASES}
-    if not names:  # Tally didn't list its voucher types: the built-in names
-        names = set(accounts.ACCOUNT_BASES)
+    wanted = accounts.ACCOUNT_BASES | registers.REGISTER_BASES
+    names = {n for n, b in base.items() if b in wanted}
+    if not {b for b in base.values()} & accounts.ACCOUNT_BASES:  # Tally didn't list its voucher types: the built-in names
+        names = set(wanted)
         base.update({n: n for n in names})
     return base, names
 
 
 def read_account_chunk(cfg, types, customers, start, stop):
+    """(customers' entries, register rows, items sold per day) for one period."""
     global _acct_variants
     base, names = types
-    entries = []
+    entries, rows, items = [], [], []
     for variant in _acct_variants:
         root = tally.post(cfg["tally_url"], accounts.vouchers_request(names, start, stop, cfg["company"], variant),
                           cfg["timeout"])
         entries = accounts.parse_vouchers(root, base, customers)
-        if entries:
+        rows, items = registers.parse_registers(root, base)
+        if entries or rows:
             if len(_acct_variants) > 1:
                 log.info("Tally answers the '%s' account field list; using it from now on", variant)
                 _acct_variants = [variant]
             break
-    return entries
+    return entries, rows, items
+
+
+def send_registers(cfg, rows, items, start, stop):
+    """Replaces those days on the website. Never sent when a read came back empty.
+    False when the website is too old to take it."""
+    return not rows or dashboard_call(cfg, "registers", {"from": start.isoformat(), "to": stop.isoformat(),
+                                                         "rows": rows, "items": items})
+
+
+def last_year_from(cfg, this_year):
+    """Where to start copying last financial year's registers for the year-on-year screens,
+    or None when the company's books start this year."""
+    try:
+        books = registers.parse_books_from(tally.post(cfg["tally_url"], registers.books_request(), cfg["timeout"]),
+                                           cfg["company"])
+    except tally.TallyError as e:
+        if "Could not reach" in str(e):
+            raise
+        books = ""
+    first = this_year.replace(year=this_year.year - 1)
+    if books:
+        log.info("Books of %s begin on %s", cfg["company"], books)
+        first = max(first, dt.date.fromisoformat(books))
+    return first if first < this_year else None
+
+
+def sync_last_year(cfg, ac, state, types, deadline):
+    """Last financial year's registers, a month at a time, once this year's are in; again weekly."""
+    ly = ac.setdefault("last_year", {})
+    this_year = accounts.fy_start(dt.date.today())
+    if not ly.get("next"):
+        if time.time() - ly.get("done_at", 0) < 7 * 24 * 3600:
+            return
+        first = last_year_from(cfg, this_year)
+        if not first:
+            log.info("The company has no books for last year, so there is nothing to compare this year with")
+            ly["done_at"] = time.time()
+            return
+        ly["next"] = first.isoformat()
+    while time.monotonic() < deadline:
+        s = dt.date.fromisoformat(ly["next"])
+        if s >= this_year:
+            ly.pop("next")
+            ly["done_at"] = time.time()
+            log.info("Last year's registers copied")
+            break
+        e = min(s + dt.timedelta(days=cfg["days_per_request"] - 1), this_year - dt.timedelta(days=1))
+        _, rows, items = read_account_chunk(cfg, types, set(), s, e)
+        if not send_registers(cfg, rows, items, s, e):
+            return
+        log.info("Last year's registers: %s..%s done (%d rows)", s, e, len(rows))
+        ly["next"] = (e + dt.timedelta(days=1)).isoformat()
+        save_state(cfg, state)
 
 
 def send_accounts(cfg, entries, start, stop):
@@ -384,22 +488,27 @@ def sync_accounts(cfg, state, types, deadline, allow_full=True):
     ac = state.setdefault("accounts", {})
     today = dt.date.today()
     if not ac.get("customers") or time.time() - ac.get("balances_at", 0) > cfg["accounts_every_minutes"] * 60:
-        parties = read_balances(cfg)
+        parties, suppliers = read_all_balances(cfg)
         if not parties:
             log.warning("Tally listed no customer balances, so accounts were left unchanged")
             return
-        bills = read_bills(cfg)
+        bills = read_bills(cfg) or []
         bridge_call(cfg, "balances", {"as_of": today.isoformat(), "parties": parties, "bills": bills,
                                       "bills_source": "tally" if bills else "none"})
         log.info("Sent %d customer balances and %d open bills", len(parties), len(bills))
         ac["customers"] = [p["name"] for p in parties]
         ac["balances_at"] = time.time()
         save_state(cfg, state)
+        payable = read_bills(cfg, "Bills Payable")
+        if payable is not None:
+            dashboard_call(cfg, "payables", {"suppliers": suppliers, "bills": payable})
+            log.info("Sent %d open bills payable and %d supplier balances", len(payable), len(suppliers))
     customers = set(ac["customers"])
     types = account_types(types)
 
     start = today - dt.timedelta(days=cfg["quick_days_back"])
-    entries = read_account_chunk(cfg, types, customers, start, today)
+    entries, rows, items = read_account_chunk(cfg, types, customers, start, today)
+    send_registers(cfg, rows, items, start, today)
     if entries:
         r = send_accounts(cfg, entries, start, today)
         log.info("Accounts %s..%s: %d entries; %s", start, today, len(entries), r)
@@ -407,10 +516,12 @@ def sync_accounts(cfg, state, types, deadline, allow_full=True):
         log.info("No account vouchers for recent days, so they were left unchanged")
 
     first = (dt.date.fromisoformat(cfg["accounts_from"]) if cfg["accounts_from"] else accounts.fy_start(today))
-    never = not ac.get("last_full")
+    # A bridge from before the registers existed copies the year once more to send them.
+    never = not ac.get("last_full") or not ac.get("registers")
     if not ac.get("next") and (never or (ac["last_full"] < today.isoformat()
                                         and dt.datetime.now().hour >= cfg["full_sync_hour"])):
         ac["next"] = first.isoformat()
+        ac["registers"] = True
         log.info("Starting a full copy of accounts from %s, a month at a time", first)
     while allow_full and ac.get("next") and time.monotonic() < deadline:
         s = dt.date.fromisoformat(ac["next"])
@@ -420,12 +531,15 @@ def sync_accounts(cfg, state, types, deadline, allow_full=True):
             log.info("Full copy of accounts finished")
             break
         e = min(s + dt.timedelta(days=cfg["days_per_request"] - 1), today)
-        entries = read_account_chunk(cfg, types, customers, s, e)
+        entries, rows, items = read_account_chunk(cfg, types, customers, s, e)
+        send_registers(cfg, rows, items, s, e)
         if entries:
             send_accounts(cfg, entries, s, e)
         log.info("Accounts full copy: %s..%s done (%d entries)", s, e, len(entries))
         ac["next"] = (e + dt.timedelta(days=1)).isoformat()
         save_state(cfg, state)
+    if allow_full and not ac.get("next"):
+        sync_last_year(cfg, ac, state, types, deadline)
     save_state(cfg, state)
 
 
@@ -499,6 +613,10 @@ def run_round(cfg, minutes=None):
 
     if cfg.get("read_accounts"):
         budget = started + (minutes if minutes is not None else 60) * 60
+        try:
+            send_ledgers(cfg, state)
+        except (tally.TallyError, OSError, ValueError) as e:
+            log.error("Ledger list failed: %s", e)
         try:
             sync_accounts(cfg, state, types, budget, allow_full=not state.get("full"))
         except (tally.TallyError, OSError, ValueError) as e:
@@ -579,17 +697,23 @@ def check_accounts(cfg):
     for p in sorted(owing, key=lambda p: -p["closing"])[:3]:
         print(f"  {p['name']}: owes Rs {p['closing']:,.2f}, opening Rs {p['opening']:,.2f},"
               f" credit limit {p['credit_limit']}, credit days {p['credit_days']}")
-    bills = read_bills(cfg)
+    bills = read_bills(cfg) or []
     print(f"Open bills (Bills Receivable report): {len(bills)}")
     for b in bills[:3]:
         print(f"  {b['party']}  {b['ref']}  {b['date']}  due {b['due_date']}  Rs {b['amount']:,.2f}")
     today = dt.date.today()
-    entries = read_account_chunk(cfg, account_types(voucher_types(cfg)), {p["name"] for p in parties},
+    entries, rows, _ = read_account_chunk(cfg, account_types(voucher_types(cfg)), {p["name"] for p in parties},
                                  today - dt.timedelta(days=30), today)
     kinds = {}
     for e in entries:
         kinds[e["base"]] = kinds.get(e["base"], 0) + 1
     print(f"Vouchers in the last 30 days: {len(entries)} {kinds} (field list: {_acct_variants[0]})")
+    totals = {}
+    for x in rows:
+        n, amount = totals.get(x["base"], (0, 0))
+        totals[x["base"]] = (n + 1, amount + x["dr"] - x["cr"])
+    print("Registers in the last 30 days: " + (", ".join(
+        f"{b} {n} (Rs {abs(a):,.2f})" for b, (n, a) in sorted(totals.items())) or "none"))
     for base in sorted(kinds):
         e = next(x for x in entries if x["base"] == base)
         print(f"  {e['date']} {e['voucher_type']} {e['number']}  {e['party']}  Rs {e['amount']:,.2f}"

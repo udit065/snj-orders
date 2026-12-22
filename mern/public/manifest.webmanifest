@@ -1,12 +1,12 @@
 {
-  "name": "SNJ Distributor",
+  "name": "SNJ Orders",
   "short_name": "SNJ",
-  "description": "Orders, payments and news from SN Jain Industries",
+  "description": "Sales, outstanding and payment follow-up from Tally",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5f6f8",
-  "theme_color": "#1d4ed8",
+  "background_color": "#ffffff",
+  "theme_color": "#0b0b0b",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },

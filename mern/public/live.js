@@ -1,0 +1,176 @@
+/* Connects the dashboard page (index.html) to this site's API (server/dashboard.js).
+ * The page asks `window.claude.use('db' | 'user')` for its data and its users, as Sachin Dashboard does;
+ * this file answers with what the bridge read from Tally, and shows the sign-in screen.
+ * Who may read or change what is checked on the server, not only in the page. */
+(function () {
+  'use strict';
+  let ME = null;
+  async function call(method, path, body) {
+    const r = await fetch('/api/' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    // signed out, turned off or password changed while the page was open: back to the sign-in screen
+    if (r.status === 401 && ME) location.reload();
+    if (!r.ok || !j) { const e = new Error((j && j.detail) || ('Server error ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+
+  /* ---------- the document calls the page makes ---------- */
+  const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const fresh = { fromCache: false };
+  const docSnap = (id, exists, data) => ({ id, exists, data: () => (data == null ? undefined : clone(data)), metadata: fresh });
+  const qSnap = docs => ({ docs: docs.map(d => docSnap(d.id, true, d.data)), size: docs.length, empty: !docs.length, metadata: fresh });
+  const listeners = new Set();
+  let rev = null, pollT = null;
+  const refreshAll = () => listeners.forEach(l => l.run());
+  const afterWrite = () => setTimeout(refreshAll, 50);
+  async function poll() {
+    clearTimeout(pollT);
+    try {
+      const j = await call('GET', 'dash/rev');
+      if (ME && j.acl !== ME.acl) { location.reload(); return; }
+      synced(j.synced_at);
+      if (j.rev !== rev) { const first = rev === null; rev = j.rev; if (!first) refreshAll(); }
+    } catch (e) {}
+    pollT = setTimeout(poll, document.hidden ? 60000 : 10000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ME) poll(); });
+  function listen(fetcher, onNext, onErr) {
+    let last = null, alive = true;
+    const l = { run: async () => {
+      if (!alive) return;
+      try {
+        const snap = await fetcher();
+        const key = JSON.stringify(snap.docs ? snap.docs.map(d => [d.id, d.data()]) : [snap.exists, snap.data()]);
+        if (key !== last) { last = key; if (onNext) onNext(snap); }
+      } catch (e) { if (onErr) onErr(e); }
+    } };
+    listeners.add(l); l.run();
+    return () => { alive = false; listeners.delete(l); };
+  }
+
+  // Tables are fetched side by side as soon as their list is known, so the page never waits for them one by one.
+  const tables = new Map();
+  function rows(id) {
+    if (!tables.has(id)) tables.set(id, call('GET', 'dash/rows/' + encodeURIComponent(id)).catch(e => { tables.delete(id); throw e; }));
+    return tables.get(id);
+  }
+  function prefetch(docs) {
+    const ids = new Set(docs.map(d => d.id));
+    for (const id of tables.keys()) if (!ids.has(id)) tables.delete(id);
+    ids.forEach(id => rows(id).catch(() => {}));
+  }
+
+  const trim = p => String(p).replace(/^\/+|\/+$/g, '');
+  function doc(path) {
+    path = trim(path); const id = path.split('/').pop();
+    const save = async body => { await call('POST', 'dash/doc', { path, ...body }); afterWrite(); };
+    const get = async () => { const j = await call('GET', 'dash/doc?path=' + encodeURIComponent(path)); return docSnap(id, j.exists, j.data); };
+    return {
+      id, path, get,
+      set: (data, opt) => save({ data, merge: !!(opt && opt.merge) }),
+      update: data => save({ data, update: true }),
+      delete: async () => { await call('DELETE', 'dash/doc?path=' + encodeURIComponent(path)); afterWrite(); },
+      onSnapshot: (next, err) => listen(get, next, err)
+    };
+  }
+  function collection(path, order) {
+    path = trim(path); const table = path.match(/^imports\/([^/]+)\/chunks$/);
+    const get = async () => {
+      if (table) { const { docs } = await rows(table[1]); return { docs: docs.map(d => ({ id: d.id, exists: true, data: () => d.data, metadata: fresh })), size: docs.length, empty: false, metadata: fresh }; }
+      let { docs } = await call('GET', 'dash/list/' + path);
+      if (path === 'imports') prefetch(docs);
+      if (order) {
+        const [f, dir] = order, v = d => (d.data[f] == null ? '' : d.data[f]);
+        docs = docs.slice().sort((a, b) => (v(a) < v(b) ? -1 : v(a) > v(b) ? 1 : 0) * (dir === 'desc' ? -1 : 1));
+      }
+      return qSnap(docs);
+    };
+    return { path, get, doc: id => doc(path + '/' + id), orderBy: (f, dir) => collection(path, [f, dir || 'asc']), onSnapshot: (next, err) => listen(get, next, err) };
+  }
+
+  /* ---------- sign-in ---------- */
+  // the menu stays hidden until the page knows what this person may open (it removes this class itself)
+  document.documentElement.classList.add('livewait');
+  document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.livewait .app{visibility:hidden}' }));
+  let readyFn; const ready = new Promise(r => { readyFn = r; });
+  async function start() {
+    try { ME = await call('GET', 'dash/me'); } catch (e) { gate(e.status === 401 ? 'in' : 'error', e.message); return; }
+    const g = document.getElementById('liveGate'); if (g) g.remove();
+    addSignOut(); readyFn(); poll();
+    setTimeout(() => document.documentElement.classList.remove('livewait'), 8000); // never leave a blank page
+  }
+
+  window.claude = {
+    use: async name => {
+      await ready;
+      if (name === 'db') return { doc, collection };
+      if (name === 'user') return {
+        live: true,
+        me: async () => ({ id: ME.id, name: ME.name, email: ME.login, perms: ME.perms || {} }),
+        isOwner: async () => ME.isOwner === true,
+        canEdit: async () => ME.isAdmin === true,
+        profiles: async ids => ((ids || []).includes(ME.id) ? { [ME.id]: { id: ME.id, name: ME.name, email: ME.login } } : {}),
+        saveUser: async (id, user) => { const j = await call('POST', 'dash/users', { id: id || '', user }); afterWrite(); return j.id; },
+        removeUser: async id => { await call('DELETE', 'dash/users/' + encodeURIComponent(id)); afterWrite(); }
+      };
+      return null; // downloads, dictation: the page handles their absence
+    }
+  };
+
+  const hindi = () => { try { return document.documentElement.lang === 'hi'; } catch (e) { return false; } };
+  // When Tally was last read, under the menu.
+  function synced(iso) {
+    const store = document.getElementById('store'); if (!store || !iso) return;
+    let el = document.getElementById('liveAt');
+    if (!el) { el = document.createElement('span'); el.id = 'liveAt'; el.className = 'nt'; el.style.cssText = 'display:block;opacity:.75;font-size:12px;padding:0 12px'; store.after(el); }
+    const t = new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    el.textContent = hindi() ? t + ' तक' : 'Updated ' + t;
+  }
+
+  const H = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function gate(mode, msg) {
+    const put = () => {
+      let g = document.getElementById('liveGate');
+      if (!g) { g = document.createElement('div'); g.id = 'liveGate'; document.body.appendChild(g); }
+      g.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0b0b0b;color:#f2f2f2;font:16px/1.5 Inter,system-ui,sans-serif;padding:24px;overflow:auto';
+      const inp = 'display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #3a3a3a;background:#161616;color:#f2f2f2;font-size:16px;margin:4px 0 14px';
+      const btn = 'width:100%;padding:14px 16px;border:0;border-radius:10px;background:#b8f5d0;color:#0b0b0b;font-size:16px;font-weight:600;cursor:pointer';
+      const head = '<h1 style="margin:0 0 4px;font-size:28px">SNJ Orders</h1>';
+      if (mode === 'error') { g.innerHTML = '<div style="max-width:380px;text-align:center">' + head + '<p>Could not reach the server: ' + H(msg || '') + '</p><button style="' + btn + '" onclick="location.reload()">Try again</button></div>'; return; }
+      g.innerHTML = '<form id="liveForm" style="max-width:360px;width:100%" autocomplete="on">' + head
+        + '<p style="margin:0 0 20px;color:#a3a3a3">SN Jain Industries · sign in to continue · साइन इन करें</p>'
+        + '<label>Username or email<input name="username" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" style="' + inp + '"></label>'
+        + '<label>Password<input name="password" type="password" required autocomplete="current-password" style="' + inp + '"></label>'
+        + '<button type="submit" style="' + btn + '">Sign in</button>'
+        + '<p id="liveErr" role="alert" style="color:#fca5a5;min-height:1.5em;margin:12px 0"></p>'
+        + '<p style="color:#a3a3a3;text-align:center"><small>No login or forgot your password? Ask the admin.<br>लॉगिन नहीं है या पासवर्ड भूल गए? एडमिन से पूछें।</small></p></form>';
+      g.querySelector('#liveForm').onsubmit = async e => {
+        e.preventDefault(); const f = e.target, b = f.querySelector('button[type=submit]'); b.disabled = true; f.querySelector('#liveErr').textContent = '';
+        try { await call('POST', 'login', { username: f.elements.username.value, password: f.elements.password.value }); location.reload(); }
+        catch (err) { f.querySelector('#liveErr').textContent = err.message; b.disabled = false; }
+      };
+    };
+    if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);
+  }
+  function addSignOut() {
+    const put = () => {
+      if (document.getElementById('liveOut')) return true;
+      const bar = document.querySelector('header.mbar'); if (!bar) return false;
+      const b = document.createElement('button'); b.id = 'liveOut'; b.type = 'button'; b.className = 'btn';
+      b.textContent = 'Sign out'; b.title = 'Signed in as ' + ME.login; b.style.marginLeft = '6px';
+      b.onclick = () => { if (confirm('Sign out of ' + ME.login + '?')) { ME = null; call('POST', 'logout').finally(() => location.reload()); } };
+      bar.appendChild(b);
+      // phone: the top bar has no room, so the same button sits at the bottom of the menu instead
+      const foot = document.querySelector('#nav .navbottom');
+      if (foot) {
+        const m = document.createElement('button'); m.id = 'liveOutNav'; m.type = 'button'; m.textContent = 'Sign out'; m.title = b.title; m.onclick = b.onclick;
+        const st = document.createElement('style');
+        st.textContent = '#liveOutNav{display:none}@media(max-width:600px){header.mbar #liveOut{display:none}#liveOutNav{display:block;min-height:46px;margin-top:8px;border:1px solid #3a3a3a;border-radius:10px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}}';
+        document.head.appendChild(st); foot.appendChild(m);
+      }
+      return true;
+    };
+    if (!put()) document.addEventListener('DOMContentLoaded', put);
+  }
+  start();
+})();

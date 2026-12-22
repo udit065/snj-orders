@@ -49,43 +49,6 @@ test("bridge token is required", async () => {
   await sync({}, { token: "wrong" }).expect(401);
 });
 
-test("orders show what is sent and left, by size", async () => {
-  const r = await sync({ full: true, ...sample }).expect(200);
-  assert.deepEqual(r.body, { orders: 4, fulfilments: 4, has_full: true, run: null,
-                            masters_stale: true, changes_waiting: 0 });
-
-  await request(app).get("/api/orders/sales").expect(401);
-  await request(app).post("/api/login").send({ username: "ramesh", password: "nope" }).expect(401);
-  const agent = await signIn();
-
-  const open = (await agent.get("/api/orders/sales").expect(200)).body;
-  const parties = open.orders.map((o) => o.party);
-  assert.ok(parties.includes("Agarwal Hosiery") && parties.includes("Mehta & Sons"));
-  assert.ok(!parties.some((p) => /Dhanlaxmi/i.test(p)));  // cancelled hidden by default
-  const agarwal = open.orders.find((o) => o.party === "Agarwal Hosiery");
-  assert.equal(agarwal.status_label, "Partly done");
-  assert.equal(agarwal.total, 21600);
-  assert.equal(open.synced_at, "2026-10-17T10:42:00+05:30");
-  assert.equal(open.counts.cancelled, 1);
-  const cancelled = (await agent.get("/api/orders/sales?status=cancelled")).body.orders;
-  assert.ok(/Dhanlaxmi/i.test(cancelled[0].party));
-
-  const purchases = (await agent.get("/api/orders/purchase?status=all")).body.orders;
-  assert.equal(purchases[0].status, "done");
-  assert.equal(purchases[0].total, 155000);
-  assert.equal((await agent.get("/api/orders/purchase")).body.orders.length, 0);  // completed hidden
-
-  const found = (await agent.get("/api/orders/sales").query({ q: "niker xxl" })).body.orders.map((o) => o.party);
-  assert.deepEqual(found, ["Mehta & Sons"]);
-
-  const detail = (await agent.get("/api/order/g-so-1").expect(200)).body;
-  assert.ok(detail.history.some((h) => h.voucher === "GST Sales SNJ/26-27/2201"));
-  // bra: size 32 fully sent, size 34 has 2 of 3 left; niker 36: 4 of 6 left
-  const left = detail.items.flatMap((g) => [g.left, ...g.sizes.map((s) => s.left)]);
-  assert.deepEqual(left, [2, 0, 2, 4, 4]);
-  await agent.get("/api/order/nope").expect(404);
-});
-
 test("a quick sync replaces only its own days", async () => {
   await sync({ full: true, ...sample });
   const withoutMehta = sample.orders.filter((o) => o.number !== "SO/26-27/0420");
@@ -93,10 +56,8 @@ test("a quick sync replaces only its own days", async () => {
     (o) => o.date >= "2026-10-14" && o.date <= "2026-10-16"), fulfilments: sample.fulfilments.filter(
     (f) => f.date >= "2026-10-14" && f.date <= "2026-10-16") }, { gzip: false });
   assert.equal(r.body.has_full, true);
-  const agent = await signIn();
-  const parties = (await agent.get("/api/orders/sales?status=all")).body.orders.map((o) => o.party);
+  const parties = await db.Order.distinct("party", { kind: "sales" });
   assert.ok(!parties.includes("Mehta & Sons") && parties.includes("Agarwal Hosiery"));
-  assert.ok((await agent.get("/api/order/g-so-1")).body.history.length > 0);
 });
 
 test("a full copy arrives month by month and only counts once complete", async () => {
@@ -115,48 +76,28 @@ test("a full copy arrives month by month and only counts once complete", async (
 
 test("signing out ends the session", async () => {
   const agent = await signIn();
-  await agent.get("/api/me").expect(200);
+  await agent.get("/api/dash/me").expect(200);
   await agent.post("/api/logout").expect(200);
-  await agent.get("/api/me").expect(401);
+  await agent.get("/api/dash/me").expect(401);
 });
 
-test("order lists come a page at a time, and dates are checked", async () => {
-  const orders = Array.from({ length: 120 }, (_, i) => ({
-    guid: `g${i}`, kind: "sales", number: `SO/${String(i).padStart(3, "0")}`,
-    date: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}`, party: `Party ${i}`, voucher_type: "Sales Order",
-    total: 100, lines: [{ item: "X", size: "", qty: 1, unit: "Doz", rate: 100, amount: 100, due_date: "2026-11-01" }],
-  }));
-  await sync({ full: true, orders, fulfilments: [] });
-  const agent = await signIn();
-  let r = (await agent.get("/api/orders/sales?per_page=50")).body;
-  assert.deepEqual([r.orders.length, r.total, r.page, r.pages], [50, 120, 1, 3]);
-  r = (await agent.get("/api/orders/sales?per_page=50&page=3")).body;
-  assert.equal(r.orders.length, 20);
-  r = (await agent.get("/api/orders/sales?per_page=50&page=99")).body;
-  assert.equal(r.page, 3);  // past the end: the last page
-  // From after To is swapped; both ends count; a broken date is ignored.
-  r = (await agent.get("/api/orders/sales?date_from=2026-10-05&date_to=2026-10-03&per_page=200")).body;
-  assert.deepEqual([r.date_from, r.date_to], ["2026-10-03", "2026-10-05"]);
-  assert.ok(r.orders.every((o) => o.date >= "2026-10-03" && o.date <= "2026-10-05"));
-  assert.equal(r.total, orders.filter((o) => o.date >= "2026-10-03" && o.date <= "2026-10-05").length);
-  r = (await agent.get("/api/orders/sales?date_from=05-10-2026")).body;
-  assert.equal(r.total, 120);
+test("logins from the screens that are gone can't get in, and wrong passwords make a login wait", async () => {
+  await db.User.create({ username: "9831040404", role: "distributor", parties: ["Agarwal Hosiery"], pw_hash: db.hashPassword("dist-pass") });
+  const post = (username, password) => request(app).post("/api/login").send({ username, password });
+  assert.match((await post("9831040404", "dist-pass").expect(403)).body.detail, /no access/);
+  for (let i = 0; i < 8; i++) await post("ramesh", "nope").expect(401);
+  await post("ramesh", "password123").expect(429);
 });
 
-test("an order's status follows deliveries that arrive in a later quick sync", async () => {
-  const order = { guid: "g-old", kind: "sales", number: "SO/OLD", date: "2026-09-01", party: "Old Party",
-    voucher_type: "Sales Order", total: 100,
-    lines: [{ item: "X", size: "", qty: 2, unit: "Doz", rate: 50, amount: 100, due_date: "2026-09-10" }] };
-  await sync({ full: true, orders: [order], fulfilments: [] });
-  const agent = await signIn();
-  const statusOf = async () => (await agent.get("/api/orders/sales?status=all")).body.orders[0].status;
-  assert.equal(await statusOf(), "pending");
-  const sent = { kind: "sales", party: "Old Party", order_no: "SO/OLD", item: "X", size: "", qty: 2,
-                 date: "2026-10-20", voucher: "Bill 1" };
-  // The order is older than the window; its delivery is inside it.
-  await sync({ full: false, from: "2026-10-15", to: "2026-10-25", orders: [], fulfilments: [sent] });
-  assert.equal(await statusOf(), "done");
-  // The bill is cancelled in Tally: the next quick sync no longer has it.
-  await sync({ full: false, from: "2026-10-15", to: "2026-10-25", orders: [], fulfilments: [] });
-  assert.equal(await statusOf(), "pending");
+test("an old link goes to the dashboard", async () => {
+  assert.equal((await request(app).get("/tracker").expect(302)).headers.location, "/");
+  assert.match((await request(app).get("/").expect(200)).text, /SNJ Orders/);
+  await request(app).get("/api/orders/sales").expect(404);
+});
+
+test("the survey is kept when a busy Tally answers with no items", async () => {
+  const survey = require("./fixtures/survey.json");
+  const post = (b) => request(app).post("/api/bridge/survey").set("Authorization", "Bearer secret-token").send(b);
+  await post(survey).expect(200);
+  await post({ ...survey, items: [] }).expect(409);
 });

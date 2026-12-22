@@ -11,8 +11,6 @@ command -v typescript-language-server >/dev/null || missing+=(typescript-languag
 command -v pyright-langserver >/dev/null || missing+=(pyright)
 [ ${#missing[@]} -gt 0 ] && npm install -g --silent "${missing[@]}" >/dev/null 2>&1
 python3 -c "import fastapi" 2>/dev/null || pip install -q -r requirements.txt >/dev/null 2>&1
-for d in mern/server mern/client; do
-  [ -d "$d/node_modules" ] || (cd "$d" && npm ci --silent >/dev/null 2>&1)
-done
+[ -d mern/server/node_modules ] || (cd mern/server && npm ci --silent >/dev/null 2>&1)
 echo "SNJ setup ready: LSPs, Python and Node dependencies installed. Read CLAUDE.md first."
 exit 0

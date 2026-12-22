@@ -31,7 +31,7 @@ paid hosting) need Sidharth's yes before you build.
 
 ## 4. UI/UX design
 Load the `frontend-design` skill. Design phone-first at 360 px, then desktop. Use the existing
-`mern/client/src/style.css` tokens and `components/ui.jsx` before inventing new ones. Every
+the dashboard page's own styles (`mern/public/index.html`) before inventing new ones. Every
 screen needs its empty, loading, error and "data is N minutes old" states. Hindi strings go in
 `i18n.jsx`.
 **Gate:** you can describe the screen's one main action in a sentence.
