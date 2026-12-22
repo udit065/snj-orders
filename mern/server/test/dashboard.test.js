@@ -19,6 +19,10 @@ before(async () => {
 });
 after(async () => { await mongoose.disconnect(); await mongo.stop(); });
 
+// Made up fresh on every run, so no password is written in the code.
+const firstPass = crypto.randomUUID();
+const secondPass = crypto.randomUUID();
+
 async function signIn(username, password) {
   const agent = request.agent(app);
   await agent.post("/api/login").send({ username, password }).expect(200);
@@ -114,12 +118,12 @@ test("each party's outstanding adds up to its balance in Tally, credits and adva
 
 test("office people see only the pages ticked for them", async () => {
   await send("registers", october()).expect(200);
-  const add = (who, user, code = 200) => who.post("/api/dash/users").send({ user: { label: "Asha", email: "Asha@snj.in", password: "asha-pass-1", ...user } }).expect(code);
+  const add = (who, user, code = 200) => who.post("/api/dash/users").send({ user: { label: "Asha", email: "Asha@snj.in", password: firstPass, ...user } }).expect(code);
   await add(staff, { perms: {} }, 400);
   await add(staff, { password: "short", perms: { comparison: true } }, 400);
   const { id } = (await add(staff, { perms: { comparison: true } })).body;
   await add(staff, { perms: { insight: true } }, 400);  // the email is taken
-  const asha = await signIn("asha@snj.in", "asha-pass-1");
+  const asha = await signIn("asha@snj.in", firstPass);
   assert.deepEqual(Object.keys(await list(asha)), ["stock 2026-27"]);
   await asha.get(`/api/dash/rows/${(await list())["sales 2026-27"].id}`).expect(403);
   await asha.get("/api/dash/list/followups").expect(403);
@@ -128,14 +132,14 @@ test("office people see only the pages ticked for them", async () => {
 
   // An admin manages users, but not other admins.
   const { id: boss } = (await add(staff, { label: "Boss", email: "boss@snj.in", role: "admin" })).body;
-  const admin = await signIn("boss@snj.in", "asha-pass-1");
+  const admin = await signIn("boss@snj.in", firstPass);
   await add(admin, { email: "c@snj.in", role: "admin" }, 403);
   await admin.delete(`/api/dash/users/${boss}`).expect(403);
   // A new password signs the person out everywhere.
-  await admin.post("/api/dash/users").send({ id, user: { label: "Asha", email: "asha@snj.in", password: "asha-pass-2", perms: { payments: true } } }).expect(200);
+  await admin.post("/api/dash/users").send({ id, user: { label: "Asha", email: "asha@snj.in", password: secondPass, perms: { payments: true } } }).expect(200);
   await asha.get("/api/dash/me").expect(401);
   await admin.delete(`/api/dash/users/${id}`).expect(200);
-  await request(app).post("/api/login").send({ username: "asha@snj.in", password: "asha-pass-2" }).expect(401);
+  await request(app).post("/api/login").send({ username: "asha@snj.in", password: secondPass }).expect(401);
 });
 
 test("follow-ups are saved, merged and removed, and need the follow-up tick", async () => {
@@ -146,8 +150,8 @@ test("follow-ups are saved, merged and removed, and need the follow-up tick", as
   assert.deepEqual((await read()).data, { p: "Agarwal", status: "called", log: [{ at: 1, "a.b": "$x" }], next: "2026-11-01" });
   await staff.post("/api/dash/doc").send({ path: "imports/x", data: { kind: "sales" } }).expect(404);
   await staff.post("/api/dash/doc").send({ path: "config/owner", data: { uid: "x" } }).expect(404);
-  await staff.post("/api/dash/users").send({ user: { label: "V", email: "v@snj.in", password: "view-only-1", perms: { payments: true } } }).expect(200);
-  const viewer = await signIn("v@snj.in", "view-only-1");
+  await staff.post("/api/dash/users").send({ user: { label: "V", email: "v@snj.in", password: firstPass, perms: { payments: true } } }).expect(200);
+  const viewer = await signIn("v@snj.in", firstPass);
   assert.equal((await viewer.get("/api/dash/list/followups").expect(200)).body.docs.length, 1);
   await viewer.post("/api/dash/doc").send({ path, data: {} }).expect(403);
   await viewer.delete("/api/dash/doc").query({ path }).expect(403);
