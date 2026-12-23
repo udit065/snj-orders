@@ -106,10 +106,10 @@
       if (name === 'db') return { doc, collection };
       if (name === 'user') return {
         live: true,
-        me: async () => ({ id: ME.id, name: ME.name, email: ME.login, perms: ME.perms || {} }),
+        me: async () => ({ id: ME.id, name: ME.name, email: ME.email, perms: ME.perms || {} }),
         isOwner: async () => ME.isOwner === true,
         canEdit: async () => ME.isAdmin === true,
-        profiles: async ids => ((ids || []).includes(ME.id) ? { [ME.id]: { id: ME.id, name: ME.name, email: ME.login } } : {}),
+        profiles: async ids => ((ids || []).includes(ME.id) ? { [ME.id]: { id: ME.id, name: ME.name, email: ME.email } } : {}),
         saveUser: async (id, user) => { const j = await call('POST', 'dash/users', { id: id || '', user }); afterWrite(); return j.id; },
         removeUser: async id => { await call('DELETE', 'dash/users/' + encodeURIComponent(id)); afterWrite(); }
       };
@@ -128,6 +128,12 @@
   }
 
   const H = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const LOGO = '<svg class="prlogo" viewBox="118 100 1392 200" role="img" aria-label="Pooja Ragenee" fill="none" stroke="currentColor" stroke-width="23"><path d="M134 292V180h41a29 29 0 0 1 0 58h-41M498 180h42v70a31 31 0 0 1-31 31h-11M568 292l40-108 40 108M734 292V180h41a29 29 0 0 1 0 58h-41M768 238l32 54M830 292l40-108 40 108M1026 194a54 54 0 1 0 4 66v-30h-50M1150 180h-78v101h78M1072 230h78M1181 292V184l90 93V168M1389 180h-78v101h78M1311 230h78M1500 180h-78v101h78M1422 230h78"/><circle cx="288" cy="230" r="53"/><circle cx="422" cy="230" r="53"/><path fill="currentColor" stroke="none" d="M596 107c10-1 19 9 24 20 3 7 8 11 15 9 5-1 9-4 15-6-4 13-15 23-29 22-9 0-15-5-19-10-9-9-18-33-6-35z"/></svg>';
+  // the sign-in screen: logo on black, form on white (one above the other on a phone)
+  const GATE_CSS = '#liveGate{position:fixed;inset:0;z-index:99999;overflow:auto;display:grid;grid-template-columns:1.1fr 1fr;background:#fff;color:#0b0b0b;color-scheme:light;font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
+    + '#liveGate .art{background:linear-gradient(180deg,rgba(11,11,11,.78),rgba(11,11,11,.12) 34%,rgba(11,11,11,.08) 66%,rgba(11,11,11,.75)),url(login-panel.jpg) center/cover #0b0b0b;color:#fff;padding:clamp(24px,5vw,64px);display:flex;flex-direction:column;justify-content:space-between;gap:12px}#liveGate .art .prlogo{color:#ff4dae;width:min(420px,78%);height:auto;display:block}#liveGate .art p{margin:0;font-size:17px}'
+    + '#liveGate .box{align-self:center;justify-self:center;width:min(360px,calc(100% - 40px));padding:28px 0}'
+    + '@media(max-width:760px){#liveGate{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(230px,36%) 1fr}#liveGate .art .prlogo{width:210px}#liveGate .art p{font-size:14px}#liveGate .box{align-self:start}}';
   // An eye at the end of every password box: tap to see what was typed, tap again to hide it.
   const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>';
   function addEyes(form) {
@@ -154,23 +160,25 @@
     const put = () => {
       let g = document.getElementById('liveGate');
       if (!g) { g = document.createElement('div'); g.id = 'liveGate'; document.body.appendChild(g); }
-      g.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0b0b0b;color:#f2f2f2;font:16px/1.5 Inter,system-ui,sans-serif;padding:24px;overflow:auto';
-      const inp = 'display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #3a3a3a;background:#161616;color:#f2f2f2;font-size:16px;margin:4px 0 14px';
-      const btn = 'width:100%;padding:14px 16px;border:0;border-radius:10px;background:#b8f5d0;color:#0b0b0b;font-size:16px;font-weight:600;cursor:pointer';
-      const head = '<h1 style="margin:0 0 4px;font-size:28px">SNJ Orders</h1>';
-      if (mode === 'error') { g.innerHTML = '<div style="max-width:380px;text-align:center">' + head + '<p>Could not reach the server: ' + H(msg || '') + '</p><button style="' + btn + '" onclick="location.reload()">Try again</button></div>'; return; }
-      g.innerHTML = '<form id="liveForm" style="max-width:360px;width:100%" autocomplete="on">' + head
-        + '<p style="margin:0 0 20px;color:#a3a3a3">SN Jain Industries · sign in to continue · साइन इन करें</p>'
-        + '<label>Username or email<input name="username" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" style="' + inp + '"></label>'
+      const fill = html => { g.innerHTML = '<style>' + GATE_CSS + '</style><div class="art">' + LOGO + '<p>SN Jain Industries Pvt Ltd</p></div><div class="box">' + html + '</div>'; };
+      const inp = 'display:block;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #d2d2d7;background:#fff;color:#0b0b0b;font-size:16px;margin:4px 0 12px';
+      const btn = 'width:100%;padding:14px 16px;border:0;border-radius:10px;background:#257de0;color:#fff;font-size:16px;font-weight:600;cursor:pointer';
+      const head = '<h1 style="margin:0 0 4px;font-size:26px">SNJ Orders</h1>';
+      if (mode === 'error') { fill(head + '<p>Could not reach the server: ' + H(msg || '') + '</p><button style="' + btn + '" onclick="location.reload()">Try again</button>'); return; }
+      fill('<form id="liveForm" autocomplete="on">' + head
+        + '<p style="margin:0 0 20px;color:#5c5c5c">Sign in to continue · साइन इन करें</p>'
+        + '<label>Username<input name="username" type="text" required maxlength="190" autocomplete="username" autocapitalize="none" spellcheck="false" style="' + inp + '"></label>'
         + '<label>Password<input name="password" type="password" required autocomplete="current-password" style="' + inp + '"></label>'
         + '<button type="submit" style="' + btn + '">Sign in</button>'
-        + '<p id="liveErr" role="alert" style="color:#fca5a5;min-height:1.5em;margin:12px 0"></p>'
-        + '<p style="color:#a3a3a3;text-align:center"><small>No login or forgot your password? Ask the admin.<br>लॉगिन नहीं है या पासवर्ड भूल गए? एडमिन से पूछें।</small></p></form>';
+        + '<p id="liveErr" role="alert" style="color:#b3261e;min-height:1.5em;margin:12px 0"></p>'
+        + '<p style="text-align:center"><a href="#" id="liveForgot" style="color:#1f6fc9;display:inline-block;padding:8px">Forgot password? · पासवर्ड भूल गए?</a></p></form>');
+      const say = t => { g.querySelector('#liveErr').textContent = t; };
+      g.querySelector('#liveForgot').onclick = e => { e.preventDefault(); say('Ask the admin to set a new password for you. · एडमिन से नया पासवर्ड सेट करवाएँ।'); };
       addEyes(g.querySelector('#liveForm'));
       g.querySelector('#liveForm').onsubmit = async e => {
-        e.preventDefault(); const f = e.target, b = f.querySelector('button[type=submit]'); b.disabled = true; f.querySelector('#liveErr').textContent = '';
+        e.preventDefault(); const f = e.target, b = f.querySelector('button[type=submit]'); b.disabled = true; say('');
         try { await call('POST', 'login', { username: f.elements.username.value, password: f.elements.password.value }); location.reload(); }
-        catch (err) { f.querySelector('#liveErr').textContent = err.message; b.disabled = false; }
+        catch (err) { say(err.message); b.disabled = false; }
       };
     };
     if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);

@@ -48,7 +48,7 @@ const october = (extra = []) => ({ from: "2026-10-01", to: "2026-10-31", rows: [
   ROW("2026-10-14", "Sales", "Agarwal", 5040, 0, "S/1", "GST Sales"), ROW("2026-10-15", "Credit Note", "Agarwal", 0, 40, "C/1", "CN-Local"),
   ROW("2026-10-20", "Receipt", "Agarwal", 0, 3000, "R/1"), ROW("2026-10-21", "Payment", "Cotton Mills", 9000, 0, "P/1"),
   ROW("2026-10-05", "Purchase", "Cotton Mills", 0, 30000, "B/1"), ROW("2026-10-02", "Sales Order", "Agarwal", 4800, 0, "O/1", "SNJ Order"),
-  ...extra], items: [{ date: "2026-10-14", item: "BRA 32", unit: "Doz", qty: 4, amount: 4800 }, { date: "2026-10-14", item: "BRA 34", unit: "Doz", qty: 1, amount: 200 }] });
+  ...extra], items: [{ date: "2026-10-14", party: "Agarwal", item: "BRA 32", unit: "Doz", qty: 4, amount: 4800 }, { date: "2026-10-14", party: "Agarwal", item: "BRA 34", unit: "Doz", qty: 1, amount: 200 }] });
 
 test("financial years run from April to March", () => {
   assert.deepEqual(["2026-04-01", "2027-03-31", "2026-03-31", "1999-12-01"].map(fyOf), ["2026-27", "2026-27", "2025-26", "1999-00"]);
@@ -58,7 +58,7 @@ test("registers become one table per kind and year, and ids change only with the
   await send("registers", october()).expect(200);
   await send("registers", { from: "2026-01-01", to: "2026-01-31", rows: [ROW("2026-01-10", "Sales", "Agarwal", 100, 0)] }).expect(200);
   const t = await list();
-  assert.deepEqual(Object.keys(t).sort(), ["daybook 2026-27", "payment 2026-27", "purchase 2026-27", "receipt 2026-27", "sales 2025-26", "sales 2026-27", "stock 2026-27"]);
+  assert.deepEqual(Object.keys(t).sort(), ["daybook 2026-27", "payment 2026-27", "purchase 2026-27", "receipt 2026-27", "sales 2025-26", "sales 2026-27", "stkparty 2026-27", "stock 2026-27"]);
   assert.deepEqual(await rows(t["sales 2026-27"]), [["2026-10-14", "Agarwal", "GST Sales", "S/1", 5040, ""], ["2026-10-15", "Agarwal", "Credit Note", "C/1", "", 40]]);
   assert.equal((await rows(t["daybook 2026-27"]))[0][2], "Sales Order");  // whatever SNJ calls it
 
@@ -98,6 +98,21 @@ test("item sales follow Tally's stock groups, finished goods on top", async () =
     ["BRA 32", "4 Doz", 4800, 2, ""], ["BRA 34", "1 Doz", 200, 2, ""]]);
 });
 
+test("party-wise sales of each stock group, for people with Other Reports ticked", async () => {
+  await send("survey", { items: [{ name: "BRA 32", group: "Sport Bra" }, { name: "PANTY M", group: "Panty" }, { name: "Elastic", group: "Raw Material" }], godowns: [], creditors: [],
+    voucher_types: [], stock_groups: [{ name: "Sport Bra", parent: "Bra" }, { name: "Bra", parent: "Finished Goods" }, { name: "Panty", parent: "Finished Goods" }, { name: "Finished Goods", parent: "" }] }).expect(200);
+  const sold = (party, item, qty, amount, unit = "Doz") => ({ date: "2026-10-14", party, item, unit, qty, amount });
+  await send("registers", { ...october(), items: [sold("Agarwal", "BRA 32", 4, 4800), sold("Mehta", "BRA 32", 2, 2500), { ...sold("Agarwal", "BRA 32", -1, -1200), date: "2026-10-20" },
+    sold("Agarwal", "PANTY M", 1, 600), sold("Mehta", "PANTY M", 6, 300, "Pcs"), sold("Mehta", "Elastic", 9, 90)] }).expect(200);
+  await staff.post("/api/dash/users").send({ user: { label: "O", login: "other", password: firstPass, perms: { other: true } } }).expect(200);
+  const agent = await signIn("other", firstPass);
+  const { docs } = (await agent.get("/api/dash/list/imports").expect(200)).body;
+  const got = {};
+  for (const { id, data: d } of docs) got[d.grp] = [d.kind, d.fy, d.unit, d.qty, d.amt, await rows({ id }, agent)];
+  assert.deepEqual(got, { Bra: ["stkparty", "2026-27", "Doz", 5, 6100, [["Agarwal", 3, 3600], ["Mehta", 2, 2500]]],
+    Panty: ["stkparty", "2026-27", "", 0, 900, [["Agarwal", null, 600], ["Mehta", null, 300]]] });  // dozens and pieces don't add up
+});
+
 test("each party's outstanding adds up to its balance in Tally, credits and advances included", async () => {
   await send("ledgers", { ledgers: [{ name: "Agarwal", group: "AGENT RAVI", kind: "customer", state: "Bihar", mobile: "9876543210" },
     { name: "Mehta", group: "Sundry Debtors", kind: "customer" }, { name: "Cotton Mills", group: "Sundry Creditors", kind: "supplier" }] }).expect(200);
@@ -118,25 +133,28 @@ test("each party's outstanding adds up to its balance in Tally, credits and adva
 
 test("office people see only the pages ticked for them", async () => {
   await send("registers", october()).expect(200);
-  const add = (who, user, code = 200) => who.post("/api/dash/users").send({ user: { label: "Asha", email: "Asha@snj.in", password: firstPass, ...user } }).expect(code);
+  const add = (who, user, code = 200) => who.post("/api/dash/users").send({ user: { label: "Asha", login: " Asha  Rani", email: "Asha@snj.in", password: firstPass, ...user } }).expect(code);
   await add(staff, { perms: {} }, 400);
   await add(staff, { password: "short", perms: { comparison: true } }, 400);
   const { id } = (await add(staff, { perms: { comparison: true } })).body;
-  await add(staff, { perms: { insight: true } }, 400);  // the email is taken
+  await add(staff, { email: "", perms: { insight: true } }, 400);  // the username is taken
+  await add(staff, { login: "asha2", perms: { insight: true } }, 400);  // the email is taken
+  await add(staff, { login: "asha@snj.in", email: "", perms: { insight: true } }, 400);  // it is someone's email
+  await signIn("ASHA RANI", firstPass);
   const asha = await signIn("asha@snj.in", firstPass);
   assert.deepEqual(Object.keys(await list(asha)), ["stock 2026-27"]);
   await asha.get(`/api/dash/rows/${(await list())["sales 2026-27"].id}`).expect(403);
   await asha.get("/api/dash/list/followups").expect(403);
-  await add(asha, { email: "b@snj.in", perms: { insight: true } }, 403);
-  assert.deepEqual((await asha.get("/api/dash/list/users")).body.docs.map((d) => d.data.email), ["asha@snj.in"]);
+  await add(asha, { login: "b", email: "", perms: { insight: true } }, 403);
+  assert.deepEqual((await asha.get("/api/dash/list/users")).body.docs.map((d) => [d.data.login, d.data.email]), [["asha rani", "asha@snj.in"]]);
 
   // An admin manages users, but not other admins.
-  const { id: boss } = (await add(staff, { label: "Boss", email: "boss@snj.in", role: "admin" })).body;
-  const admin = await signIn("boss@snj.in", firstPass);
-  await add(admin, { email: "c@snj.in", role: "admin" }, 403);
+  const { id: boss } = (await add(staff, { label: "Boss", login: "boss", email: "", role: "admin" })).body;
+  const admin = await signIn("boss", firstPass);
+  await add(admin, { login: "c1", email: "", role: "admin" }, 403);
   await admin.delete(`/api/dash/users/${boss}`).expect(403);
   // A new password signs the person out everywhere.
-  await admin.post("/api/dash/users").send({ id, user: { label: "Asha", email: "asha@snj.in", password: secondPass, perms: { payments: true } } }).expect(200);
+  await admin.post("/api/dash/users").send({ id, user: { label: "Asha", login: "asha rani", email: "asha@snj.in", password: secondPass, perms: { payments: true } } }).expect(200);
   await asha.get("/api/dash/me").expect(401);
   await admin.delete(`/api/dash/users/${id}`).expect(200);
   await request(app).post("/api/login").send({ username: "asha@snj.in", password: secondPass }).expect(401);
@@ -150,8 +168,8 @@ test("follow-ups are saved, merged and removed, and need the follow-up tick", as
   assert.deepEqual((await read()).data, { p: "Agarwal", status: "called", log: [{ at: 1, "a.b": "$x" }], next: "2026-11-01" });
   await staff.post("/api/dash/doc").send({ path: "imports/x", data: { kind: "sales" } }).expect(404);
   await staff.post("/api/dash/doc").send({ path: "config/owner", data: { uid: "x" } }).expect(404);
-  await staff.post("/api/dash/users").send({ user: { label: "V", email: "v@snj.in", password: firstPass, perms: { payments: true } } }).expect(200);
-  const viewer = await signIn("v@snj.in", firstPass);
+  await staff.post("/api/dash/users").send({ user: { label: "V", login: "viewer", password: firstPass, perms: { payments: true } } }).expect(200);
+  const viewer = await signIn("viewer", firstPass);
   assert.equal((await viewer.get("/api/dash/list/followups").expect(200)).body.docs.length, 1);
   await viewer.post("/api/dash/doc").send({ path, data: {} }).expect(403);
   await viewer.delete("/api/dash/doc").query({ path }).expect(403);

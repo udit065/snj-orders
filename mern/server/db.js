@@ -30,7 +30,7 @@ const Meta = mongoose.model("Meta", new Schema({ _id: String, value: String }));
 // Staff see everything. An office person (role "office", added on the Users page) sees the pages
 // ticked for them. Logins with another role, from when distributors and makers had screens, are kept but can't sign in.
 const User = mongoose.model("User", new Schema({
-  username: { type: String, unique: true }, name: String, pw_hash: String, active: { type: Boolean, default: true },
+  username: { type: String, unique: true }, email: String, name: String, pw_hash: String, active: { type: Boolean, default: true },
   role: { type: String, default: "staff" }, parties: [String], phone: String, maker: String,
   dash: { type: new Schema({ role: String, perms: Schema.Types.Mixed }, { _id: false }), default: undefined },
 }, { timestamps: true }));
@@ -86,7 +86,7 @@ const RegRow = mongoose.model("RegRow", new Schema({
   date: { type: String, index: true }, type: String, base: String, number: String, party: String, dr: Number, cr: Number,
 }));
 const ItemDay = mongoose.model("ItemDay", new Schema({
-  date: { type: String, index: true }, item: String, unit: String, qty: Number, amount: Number,
+  date: { type: String, index: true }, party: String, item: String, unit: String, qty: Number, amount: Number,
 }));
 
 // What the office types on the dashboard: payment follow-ups and calls, kept as the page sends them.
@@ -172,17 +172,22 @@ function checkPassword(password, stored) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// "  Asha  Rani " and "asha rani" are the same username.
+const cleanLogin = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+
 async function setUser(username, name, password) {
   await User.updateOne({ username: username.toLowerCase() },
     { name, pw_hash: hashPassword(password), active: true, role: "staff" }, { upsert: true });
 }
 
+// Office people may also sign in with the email saved for them. Usernames and emails are never shared (dashboard.js).
 async function authenticate(username, password) {
-  const user = await User.findOne({ username: username.toLowerCase().trim(), active: true }).lean();
+  const user = await User.findOne({ username, active: true }).lean()
+    || (username && await User.findOne({ email: username, role: "office", active: true }).lean());
   return user && checkPassword(password, user.pw_hash) ? user : null;
 }
 
 module.exports = {
   Order, Fulfilment, User, Meta, Masters, Change, AcctEntry, PartyAccount, OpenBill, RegRow, ItemDay, DashDoc,
-  exclusive, setMeta, getMeta, replaceAll, finishFull, hasFull, setUser, hashPassword, authenticate,
+  exclusive, setMeta, getMeta, replaceAll, finishFull, hasFull, setUser, cleanLogin, hashPassword, authenticate,
 };

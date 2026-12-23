@@ -3,7 +3,8 @@
 //   node tools/from-sachin.mjs <path to sachin-dashboard/public/index.html>
 // Every change is listed here. One that no longer finds its text stops the script, so nothing
 // is silently left out. The data comes from server/dashboard.js through public/live.js.
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Script } from "node:vm";
 
 const from = process.argv[2];
@@ -15,15 +16,10 @@ function change(old, now) {
   page = page.split(old).join(now);
 }
 
-// --- name and icons ---
+// --- name (the icons and the sign-in picture are copied at the end) ---
 change("'Sachin Dashboard':'सचिन डैशबोर्ड'", "'SNJ Orders':'SNJ ऑर्डर्स'");
 page = page.replace(/<meta name="claude:search"[^>]*>\n/, "");
 change("Sachin Dashboard", "SNJ Orders");
-change("<title>SNJ Orders</title>", `<title>SNJ Orders</title>
-<meta name="theme-color" content="#0b0b0b">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">`);
 change("<!-- live-website -->", "<!-- Made by tools/from-sachin.mjs from the Sachin Dashboard page. Change that script, not this file. -->");
 
 // --- no Import data page: everything comes from Tally ---
@@ -61,13 +57,6 @@ change("`<p class=\"empty\">${cmpData.fys.length ? `Only FY ${esc(cmpData.fys[0]
   "`<p class=\"empty\">${hiL() ? 'Tally से अभी कोई एंट्री नहीं आई है।' : `No ${R} entries have come from Tally yet.`}</p>`");
 
 change("  [/^([\\d,]+) saved imports?$/,", "  [/^Tally has no entries for FY (.+), so last year shows as zero\\.$/, (m, a) => `Tally में FY ${a} की कोई एंट्री नहीं है, इसलिए पिछला साल शून्य दिख रहा है।`],\n  [/^([\\d,]+) saved imports?$/,");
-
-// --- opening or reloading the page on Comparison, Payment follow-up or Users stopped its script:
-// they ask for the language before the line that sets it. So that line now comes first. ---
-const LANG = "let LANG = 'en'; try { LANG = localStorage.getItem('crm.lang') === 'hi' ? 'hi' : 'en'; } catch (e) {}\n";
-change(LANG, "");
-page = page.replace(/<script>(?=[^<]*[\s\S]*function route\(\))/, () => `<script>\n${LANG}`);
-if (page.split(LANG).length !== 2) { console.error("The language line was not moved"); process.exit(1); }
 
 // --- wording: "import this file" becomes "from Tally". [English, new English, Hindi, new Hindi] ---
 const WORDS = [
@@ -120,6 +109,9 @@ const WORDS = [
    "आपका सेव किया डेटा अभी नहीं मिल रहा। आपका डेटा सुरक्षित है। पेज दोबारा लोड करके देखें।", "डेटा अभी नहीं मिल रहा। पेज दोबारा लोड करके देखें।"],
   ["Loading your saved data…", "Loading…", "सेव किया डेटा लोड हो रहा है…", "लोड हो रहा है…"],
   ["Saved data can’t be opened right now. Your data is safe. Tap Try again in a moment.", "The data can’t be opened right now. Tap Try again in a moment."],
+  ["Party-wise stock group sales appear here once a stock group file is imported.", "Party-wise stock group sales appear here once item sales have come from Tally.",
+   "स्टॉक ग्रुप की फ़ाइल import करते ही पार्टी-वाइज़ बिक्री यहाँ दिखेगी।", "Tally से आइटम की सेल आने पर पार्टी-वाइज़ बिक्री यहाँ दिखेगी।"],
+  ["Today's sale is not imported yet", "No sale has come from Tally for today yet", "आज की सेल अभी इंपोर्ट नहीं हुई", "Tally से आज की सेल अभी नहीं आई"],
   ["Preview only: sign in to save imports", "Not connected"],
   ["Sign in to claude.ai and open the dashboard again, or tap Try again.", "Tap Try again.", "claude.ai पर साइन इन करके डैशबोर्ड दोबारा खोलें या \"फिर से कोशिश करें\" दबाएँ।", "\"फिर से कोशिश करें\" दबाएँ।"],
 ];
@@ -131,4 +123,5 @@ change("'Connecting…':'जुड़ रहे हैं…',", "'Connecting…
 
 for (const [, js] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(js);  // throws if a change broke the code
 writeFileSync(new URL("../public/index.html", import.meta.url), page);
+for (const f of ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "login-panel.jpg"]) copyFileSync(join(dirname(from), f), new URL(`../public/${f}`, import.meta.url));
 console.log(`public/index.html written (${Math.round(page.length / 1024)} KB)`);

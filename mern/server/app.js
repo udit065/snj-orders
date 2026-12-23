@@ -49,7 +49,7 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
 
   const wrong = new Map();  // username -> { n, until }
   app.post("/api/login", express.json(), async (req, res) => {
-    const username = String(req.body?.username || "").toLowerCase().trim();
+    const username = db.cleanLogin(req.body?.username);
     const seen = wrong.get(username);
     if (seen?.until > Date.now()) return res.status(429).json({ detail: "Too many wrong passwords. Try again in a few minutes." });
     const user = await db.authenticate(username, String(req.body?.password || ""));

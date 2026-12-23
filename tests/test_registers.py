@@ -29,7 +29,7 @@ def test_register_rows(cfg):  # noqa: F811
         "CM/881": ("Purchase", "Cotton Mills", 0, 30000),
         "SO/26-27/0412": ("Sales Order", "Agarwal Hosiery", 4800, 0),
     }
-    assert items == [{"date": "2026-10-14", "item": "001 SPORT BRA (28X40)-(Doz)", "unit": "Doz", "qty": 4, "amount": 4800}]
+    assert items == [{"date": "2026-10-14", "party": "Agarwal Hosiery", "item": "001 SPORT BRA (28X40)-(Doz)", "unit": "Doz", "qty": 4, "amount": 4800}]
 
 
 def test_returns_are_taken_off_items_and_many_parties_give_many_rows():
@@ -44,7 +44,7 @@ def test_returns_are_taken_off_items_and_many_parties_give_many_rows():
     rows, items = registers.parse_registers(root, {})
     assert [(r["base"], r["party"], r["dr"], r["cr"]) for r in rows] == [
         ("Sales", "P", 50, 0), ("Credit Note", "P", 0, 20), ("Receipt", "P", 0, 30), ("Receipt", "Q", 0, 70)]
-    assert [(i["qty"], i["amount"]) for i in items] == [(3, 30)]
+    assert [(i["party"], i["qty"], i["amount"]) for i in items] == [("P", 3, 30)]
 
 
 def test_customers_sit_under_their_agent():

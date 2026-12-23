@@ -49,7 +49,7 @@ def voucher_rows(v, base):
 
 
 def parse_registers(root, base_types):
-    """(rows, items): register rows, and each day's sales per item (returns taken off)."""
+    """(rows, items): register rows, and what each party bought of each item each day (returns taken off)."""
     rows, items = [], {}
     for v in root.iter("VOUCHER"):
         if any(_text(v, t) == "Yes" for t in ("ISCANCELLED", "ISDELETED", "ISOPTIONAL")):
@@ -62,16 +62,17 @@ def parse_registers(root, base_types):
         # SNJ cancels an order by renaming it, e.g. "SO/D5/123 R(CANCEL)".
         if not date or (base == "Sales Order" and "CANCEL" in number.upper()):
             continue
-        rows += [{"date": date, "type": vtype, "base": base, "number": number, **r}
-                 for r in voucher_rows(v, base) if r["dr"] or r["cr"]]
+        found = voucher_rows(v, base)
+        rows += [{"date": date, "type": vtype, "base": base, "number": number, **r} for r in found if r["dr"] or r["cr"]]
         if base in ("Sales", "Credit Note"):
             sign = 1 if base == "Sales" else -1
+            party = found[0]["party"] if found else _text(v, "PARTYLEDGERNAME")
             for l in tally._lines(v, date):
-                t = items.setdefault((date, l["item"], l["unit"]), [0.0, 0.0])
+                t = items.setdefault((date, party, l["item"], l["unit"]), [0.0, 0.0])
                 t[0] += sign * l["qty"]
                 t[1] += sign * l["amount"]
-    return rows, [{"date": d, "item": i, "unit": u, "qty": round(q, 3), "amount": round(a, 2)}
-                  for (d, i, u), (q, a) in sorted(items.items())]
+    return rows, [{"date": d, "party": p, "item": i, "unit": u, "qty": round(q, 3), "amount": round(a, 2)}
+                  for (d, p, i, u), (q, a) in sorted(items.items())]
 
 
 # --- every ledger: group, state, GSTIN, phone and address ----------------------------

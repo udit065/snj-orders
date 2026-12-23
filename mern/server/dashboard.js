@@ -61,17 +61,23 @@ function registerTables(rows) {
   });
 }
 
-// Item-wise sales as Tally's stock tree: each group, its sub-groups and items, with its level.
-function stockTables(items, survey) {
+const FINISHED = /finish(ed)?\s*goods?/i;
+
+// The stock groups an item sits in, from the top one down, starting at Finished Goods if it is there.
+function stockPaths(survey) {
   const groupOf = new Map((survey?.items || []).map((i) => [text(i.name), i.group]));
   const parentOf = new Map((survey?.stock_groups || []).map((g) => [g.name, g.parent]));
   const isTop = (g) => !g || /primary$/i.test(g);
-  const pathOf = (item) => {
+  return (item) => {
     const path = [];
     for (let g = groupOf.get(item); !isTop(g) && !path.includes(g); g = parentOf.get(g)) path.unshift(g);
-    const fin = path.findIndex((g) => /finish(ed)?\s*goods?/i.test(g));  // the screens look for it at the top
+    const fin = path.findIndex((g) => FINISHED.test(g));  // the screens look for it at the top
     return path.length ? path.slice(Math.max(0, fin)) : ["Not in a stock group"];
   };
+}
+
+// Item-wise sales as Tally's stock tree: each group, its sub-groups and items, with its level.
+function stockTables(items, pathOf) {
   const years = new Map();
   for (const d of items) {
     const fy = fyOf(d.date);
@@ -109,6 +115,37 @@ function stockTables(items, survey) {
     const range = { from: y.from, to: y.to };
     return { kind: "stock", fy, name: `Stock Sale ${fy}`, headers: ["Particulars", "Quantity", "Value", "Level", "Row"],
              range, span: range, rows };
+  }).filter((t) => t.rows.length);
+}
+
+// What each party bought from each group of finished goods (Bra, Panty, ...), one table per group and year.
+function partyStockTables(items, pathOf) {
+  const paths = new Map(items.map((d) => [d.item, pathOf(d.item)]));
+  const finished = [...paths.values()].some((p) => FINISHED.test(p[0]));
+  const tables = new Map();
+  for (const d of items) {
+    const path = paths.get(d.item);
+    if (!d.party || (finished && !FINISHED.test(path[0]))) continue;
+    const grp = finished ? path[1] || "Other finished goods" : path[0];
+    const key = `${fyOf(d.date)}|${grp}`;
+    if (!tables.has(key)) tables.set(key, { units: new Set(), parties: new Map() });
+    const t = tables.get(key);
+    const unit = d.unit || "";
+    if (d.qty) t.units.add(unit);
+    if (!t.parties.has(d.party)) t.parties.set(d.party, { amount: 0, qty: new Map() });
+    const p = t.parties.get(d.party);
+    p.amount += d.amount;
+    p.qty.set(unit, (p.qty.get(unit) || 0) + d.qty);
+  }
+  return [...tables].map(([key, t]) => {
+    const [fy, grp] = [key.slice(0, 7), key.slice(8)];
+    // Dozens and pieces can't be added up, so a group sold in both shows amounts only, as Tally does.
+    const unit = t.units.size === 1 ? [...t.units][0] : null;
+    const rows = [...t.parties].map(([party, p]) => [party, unit === null ? null : round2(p.qty.get(unit)), round2(p.amount)])
+      .filter((r) => r[1] || r[2]).sort((a, b) => a[0].localeCompare(b[0]));
+    const sum = (i) => round2(rows.reduce((s, r) => s + (r[i] || 0), 0));
+    return { kind: "stkparty", fy, grp, unit: unit || "", qty: sum(1), amt: sum(2), name: `${grp} party-wise ${fy}`,
+             headers: ["Party", "Quantity", "Amount"], rows };
   }).filter((t) => t.rows.length);
 }
 
@@ -183,7 +220,7 @@ async function registerData() {
     rows.push({ date: e.date, type: e.voucher_type, base: e.base, number: e.number || "", party: e.party,
                 dr: Math.max(0, e.amount), cr: Math.max(0, -e.amount) });
     const sign = { Sales: 1, "Credit Note": -1 }[e.base];
-    if (sign) for (const l of e.lines || []) items.push({ date: e.date, item: l.item, unit: l.unit, qty: sign * l.qty, amount: sign * l.amount });
+    if (sign) for (const l of e.lines || []) items.push({ date: e.date, party: e.party, item: l.item, unit: l.unit, qty: sign * l.qty, amount: sign * l.amount });
   }
   return { rows, items, older: older.length > 0 };
 }
@@ -204,7 +241,7 @@ function tableStore() {
   async function pack(t, at) {
     const json = JSON.stringify(t.rows);
     const { rows, ...meta } = t;
-    const id = [t.kind, t.fy, crypto.createHash("sha1").update(JSON.stringify(t.headers) + json).digest("hex").slice(0, 12)]
+    const id = [t.kind, t.fy, crypto.createHash("sha1").update((t.grp || "") + JSON.stringify(t.headers) + json).digest("hex").slice(0, 12)]
       .filter(Boolean).join("-");
     const before = snap?.tables.get(id);
     const body = before ? before.body
@@ -219,7 +256,8 @@ function tableStore() {
     const rkey = (older) => JSON.stringify([st.registers_at, st.survey_at, older ? st.accounts_at : ""]);
     if (!registers || registers.key !== rkey(registers.older)) {
       const { rows, items, older } = await registerData();
-      const tables = [...registerTables(rows), ...stockTables(items, readJson(await db.getMeta("tally_survey")))];
+      const pathOf = stockPaths(readJson(await db.getMeta("tally_survey")));
+      const tables = [...registerTables(rows), ...stockTables(items, pathOf), ...partyStockTables(items, pathOf)];
       registers = { key: rkey(older), older, packed: await Promise.all(tables.map((t) => pack(t))) };
     }
     const [ledgerList, payables, masters, parties] = await Promise.all([
@@ -258,12 +296,12 @@ function tableStore() {
 // Staff logins (STAFF_LOGINS) are the owners. Everyone else is added on the Users page as an
 // admin or a user with ticked pages. The page hides what a person can't use; this enforces it.
 
-const PAGES = ["insight", "comparison", "reports", "ageing", "payments"];
+const PAGES = ["insight", "comparison", "reports", "ageing", "payments", "other"];
 const PERMS = [...PAGES, "followup", "export"];
 const MONEY = ["team", "contacts", "outstanding", "payables"];
 const REGISTERS = ["sales", "purchase", "receipt", "payment", "daybook"];
 const PAGE_KINDS = { insight: [...REGISTERS, ...MONEY], comparison: ["stock"], reports: [...REGISTERS, ...MONEY, "stock"],
-                     ageing: MONEY, payments: MONEY };
+                     ageing: MONEY, payments: MONEY, other: ["stkparty", "team"] };
 
 const isOwner = (u) => u.role === "staff";
 const isAdmin = (u) => isOwner(u) || u.dash?.role === "admin";
@@ -273,7 +311,7 @@ const aclOf = (u) => crypto.createHash("sha1").update(JSON.stringify([u.role, u.
 
 const permsOf = (perms, all) => Object.fromEntries(PERMS.map((k) => [k, all || perms?.[k] === true]));
 const userDoc = (u) => ({ id: String(u._id), data: {
-  uid: String(u._id), label: u.name || "", email: u.username, phone: u.phone || "", role: u.dash?.role || "user",
+  uid: String(u._id), label: u.name || "", login: u.username, email: u.email || "", phone: u.phone || "", role: u.dash?.role || "user",
   perms: permsOf(u.dash?.perms, u.dash?.role === "admin"), active: u.active !== false, at: +new Date(u.updatedAt || 0) } });
 
 class Refused extends Error {
@@ -295,19 +333,23 @@ async function saveUser(me, id, u) {
   const field = (k, max) => (typeof u?.[k] === "string" ? u[k].trim().slice(0, max) : "");
   const name = field("label", 60);
   const email = field("email", 190).toLowerCase();
+  const login = db.cleanLogin(field("login", 200));
   const password = typeof u?.password === "string" ? u.password : "";
   const role = u?.role === "admin" ? "admin" : "user";
   const perms = permsOf(u?.perms, role === "admin");
   const active = u?.active !== false;
   if (!name) throw new Refused("Type a name.");
-  if (!EMAIL.test(email)) throw new Refused("Enter a valid email address.");
+  if (login.length < 2 || login.length > 60 || /[\p{C}<>"]/u.test(login)) throw new Refused("Type a username of 2 to 60 letters or numbers.");
+  if (email && !EMAIL.test(email)) throw new Refused("Enter a valid email address.");
   if (role === "admin" && !isOwner(me)) throw new Refused("Only the main admin can make someone an admin.", 403);
   if (role === "user" && active && !PAGES.some((p) => perms[p])) throw new Refused("Tick at least one page this person can open.");
   if ((!id || password) && (password.length < 8 || password.length > 200)) throw new Refused("Password must be at least 8 characters.");
   if (id) await manageable(me, id);
-  const same = await db.User.findOne({ username: email }).lean();
-  if (same && String(same._id) !== id) throw new Refused("This email already has a login.");
-  const doc = { username: email, name, phone: field("phone", 20), active, role: "office", dash: { role, perms } };
+  for (const [what, v] of [["username", login], ["email", email]]) {
+    const same = v && await db.User.findOne({ $or: [{ username: v }, { email: v }], ...(id ? { _id: { $ne: id } } : {}) }).lean();
+    if (same) throw new Refused(`Another user already has this ${what}. Choose a different one.`);
+  }
+  const doc = { username: login, email, name, phone: field("phone", 20), active, role: "office", dash: { role, perms } };
   if (password) doc.pw_hash = db.hashPassword(password);
   if (!id) return String((await db.User.create(doc))._id);
   await db.User.updateOne({ _id: id }, doc);
@@ -332,7 +374,7 @@ function routes({ signedIn }) {
 
   r.get("/dash/me", signedIn, (req, res) => {
     const u = req.user;
-    res.json({ id: uid(req), name: u.name, login: u.username, isOwner: isOwner(u), isAdmin: isAdmin(u), acl: aclOf(u),
+    res.json({ id: uid(req), name: u.name, login: u.username, email: u.email || "", isOwner: isOwner(u), isAdmin: isAdmin(u), acl: aclOf(u),
                perms: isAdmin(u) ? null : permsOf(u.dash?.perms) });
   });
 
@@ -436,7 +478,7 @@ function bridgeRoutes({ requireBridge }) {
     const docs = rows.filter((x) => inside(x) && KIND_OF[x.base]).map((x) => ({
       date: x.date, type: text(x.type), base: x.base, number: text(x.number), party: text(x.party), dr: round2(x.dr), cr: round2(x.cr) }));
     const sold = items.filter((x) => inside(x) && x.item).map((x) => ({
-      date: x.date, item: text(x.item), unit: text(x.unit), qty: Math.round((x.qty || 0) * 1000) / 1000, amount: round2(x.amount) }));
+      date: x.date, party: text(x.party), item: text(x.item), unit: text(x.unit), qty: Math.round((x.qty || 0) * 1000) / 1000, amount: round2(x.amount) }));
     const period = { date: { $gte: from, $lte: to } };
     const changed = await db.exclusive(async () => {
       const [had, hadItems] = await Promise.all([db.RegRow, db.ItemDay].map((m) => m.find(period, { _id: 0, __v: 0 }).lean()));
@@ -446,7 +488,7 @@ function bridgeRoutes({ requireBridge }) {
       };
       // The same days come every few minutes and mostly haven't changed: then nothing is rewritten or redrawn.
       if (same(had, docs, ["date", "type", "base", "number", "party", "dr", "cr"])
-          && same(hadItems, sold, ["date", "item", "unit", "qty", "amount"])) return false;
+          && same(hadItems, sold, ["date", "party", "item", "unit", "qty", "amount"])) return false;
       await db.RegRow.deleteMany(period);
       await db.RegRow.insertMany(docs);
       await db.ItemDay.deleteMany(period);

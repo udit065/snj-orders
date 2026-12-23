@@ -408,7 +408,7 @@ def account_types(types):
 
 
 def read_account_chunk(cfg, types, customers, start, stop):
-    """(customers' entries, register rows, items sold per day) for one period."""
+    """(customers' entries, register rows, items sold per day and party) for one period."""
     global _acct_variants
     base, names = types
     entries, rows, items = [], [], []
