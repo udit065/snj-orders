@@ -128,6 +128,28 @@
   }
 
   const H = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // An eye at the end of every password box: tap to see what was typed, tap again to hide it.
+  const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>';
+  function addEyes(form) {
+    form.insertAdjacentHTML('afterbegin', '<style>.pwbox{position:relative;display:block}.pwbox input{padding-right:50px!important}.pwbox input::-ms-reveal{display:none}'
+      + '.pwbox button{position:absolute;right:0;top:0;bottom:0;width:48px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:inherit;opacity:.7;cursor:pointer}'
+      + '.pwbox button:hover,.pwbox button:focus-visible{opacity:1}.pwbox button[aria-pressed=false] .slash{display:none}</style>');
+    for (const input of form.querySelectorAll('input[type=password]')) {
+      const box = document.createElement('span'), eye = document.createElement('button');
+      input.setAttribute('aria-label', input.parentNode.firstChild.textContent);
+      box.className = 'pwbox'; box.style.margin = input.style.margin; input.style.margin = 0;
+      input.replaceWith(box); box.append(input, eye);
+      eye.type = 'button'; eye.innerHTML = EYE;
+      const show = on => {
+        input.type = on ? 'text' : 'password';
+        eye.setAttribute('aria-pressed', on);
+        eye.setAttribute('aria-label', 'Show password · पासवर्ड देखें'); eye.title = on ? 'Hide password · पासवर्ड छिपाएँ' : 'Show password · पासवर्ड देखें';
+      };
+      show(false);
+      eye.onclick = () => show(input.type === 'password');
+      form.addEventListener('submit', () => show(false));   // hidden again, so the browser never remembers it as ordinary text
+    }
+  }
   function gate(mode, msg) {
     const put = () => {
       let g = document.getElementById('liveGate');
@@ -144,6 +166,7 @@
         + '<button type="submit" style="' + btn + '">Sign in</button>'
         + '<p id="liveErr" role="alert" style="color:#fca5a5;min-height:1.5em;margin:12px 0"></p>'
         + '<p style="color:#a3a3a3;text-align:center"><small>No login or forgot your password? Ask the admin.<br>लॉगिन नहीं है या पासवर्ड भूल गए? एडमिन से पूछें।</small></p></form>';
+      addEyes(g.querySelector('#liveForm'));
       g.querySelector('#liveForm').onsubmit = async e => {
         e.preventDefault(); const f = e.target, b = f.querySelector('button[type=submit]'); b.disabled = true; f.querySelector('#liveErr').textContent = '';
         try { await call('POST', 'login', { username: f.elements.username.value, password: f.elements.password.value }); location.reload(); }
