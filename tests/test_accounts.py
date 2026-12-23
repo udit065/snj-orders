@@ -44,8 +44,8 @@ def test_balances_and_open_bills(cfg):
 
 def test_account_vouchers(cfg):
     types = bridge.account_types(bridge.voucher_types(cfg))
-    entries = bridge.read_account_chunk(cfg, types, {"Agarwal Hosiery", "Mehta & Sons"},
-                                        dt.date(2026, 10, 1), dt.date(2026, 10, 31))
+    entries, _, _ = bridge.read_account_chunk(cfg, types, {"Agarwal Hosiery", "Mehta & Sons"},
+                                              dt.date(2026, 10, 1), dt.date(2026, 10, 31))
     by = {e["number"]: e for e in entries}
     assert sorted(by) == ["J/9", "R/118", "SNJ/26-27/2201"]  # cancelled receipt and supplier payment left out
     inv = by["SNJ/26-27/2201"]
@@ -69,15 +69,16 @@ def test_sync_sends_balances_recent_days_and_a_full_copy(cfg, monkeypatch):
     bridge.sync_accounts(cfg, state, bridge.voucher_types(cfg), deadline=float("inf"))
     paths = [p for p, _ in sent]
     assert paths[0] == "balances" and sent[0][1]["bills_source"] == "tally" and len(sent[0][1]["bills"]) == 3
-    quick = sent[1][1]
+    assert paths[1] == "payables" and paths[2] == "registers"
+    quick = sent[3][1]
     assert (quick["from"], quick["to"], len(quick["entries"])) == ("2026-10-16", "2026-10-26", 2)
-    fulls = [b for p, b in sent[2:] if p == "accounts"]
+    fulls = [b for p, b in sent[4:] if p == "accounts"]
     assert fulls[0]["from"] == "2026-10-01"
     assert state["accounts"]["last_full"] == "2026-10-26" and "next" not in state["accounts"]
     # Within half an hour, the next round doesn't read balances again.
     sent.clear()
     bridge.sync_accounts(cfg, state, bridge.voucher_types(cfg), deadline=float("inf"))
-    assert [p for p, _ in sent] == ["accounts"]
+    assert [p for p, _ in sent] == ["registers", "accounts"]
 
 
 def test_lean_fields_when_tally_refuses_transport_fields(cfg, monkeypatch):
@@ -88,5 +89,5 @@ def test_lean_fields_when_tally_refuses_transport_fields(cfg, monkeypatch):
         return real(url, body, timeout)
     monkeypatch.setattr(tally, "post", picky)
     types = bridge.account_types(bridge.voucher_types(cfg))
-    entries = bridge.read_account_chunk(cfg, types, {"Agarwal Hosiery"}, dt.date(2026, 10, 1), dt.date(2026, 10, 31))
+    entries, _, _ = bridge.read_account_chunk(cfg, types, {"Agarwal Hosiery"}, dt.date(2026, 10, 1), dt.date(2026, 10, 31))
     assert len(entries) == 2 and bridge._acct_variants == ["plain"]

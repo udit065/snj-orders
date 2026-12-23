@@ -9,15 +9,12 @@ const lineSchema = new Schema({
   amount: Number, due_date: String, godown: String, order_no: String,
 }, { _id: false });
 
-// status / next_due / items_count are worked out from the deliveries after each sync
-// (orders.js refreshProgress), so lists can filter and page inside MongoDB.
 const orderSchema = new Schema({
   guid: { type: String, unique: true }, kind: String, number: String, date: { type: String, index: true },
   party: String, voucher_type: String, reference: String, narration: String, total: Number,
   optional: Boolean, master_id: String, alter_id: String, cancelled: Boolean, lines: [lineSchema],
-  status: String, next_due: String, items_count: Number,
 });
-orderSchema.index({ kind: 1, status: 1, date: -1, number: -1 });
+orderSchema.index({ kind: 1, date: -1, number: -1 });
 orderSchema.index({ kind: 1, party: 1 });
 const Order = mongoose.model("Order", orderSchema);
 
@@ -30,11 +27,12 @@ const Fulfilment = mongoose.model("Fulfilment", fulfilmentSchema);
 
 const Meta = mongoose.model("Meta", new Schema({ _id: String, value: String }));
 
-// Staff see everything. A distributor signs in with their mobile number and sees only
-// the Tally customers (parties) linked to their login.
+// Staff see everything. An office person (role "office", added on the Users page) sees the pages
+// ticked for them. Logins with another role, from when distributors and makers had screens, are kept but can't sign in.
 const User = mongoose.model("User", new Schema({
-  username: { type: String, unique: true }, name: String, pw_hash: String, active: { type: Boolean, default: true },
+  username: { type: String, unique: true }, email: String, name: String, pw_hash: String, active: { type: Boolean, default: true },
   role: { type: String, default: "staff" }, parties: [String], phone: String, maker: String,
+  dash: { type: new Schema({ role: String, perms: Schema.Types.Mixed }, { _id: false }), default: undefined },
 }, { timestamps: true }));
 
 // What the order form offers, as last sent by the bridge from Tally.
@@ -56,30 +54,6 @@ const Change = mongoose.model("Change", new Schema({
   total: Number,
   created_by: String,
   error: String,
-  history: [{ _id: false, at: Date, by: String, status: String, note: String }],
-}, { timestamps: true }));
-
-// A distributor's order request until staff enter it as an order (a Change): a photo of their
-// order pad, or "order again" of a past order (kind "repeat", with its lines and no photo).
-const OrderPhoto = mongoose.model("OrderPhoto", new Schema({
-  kind: { type: String, default: "photo" }, from_order: { guid: String, number: String },
-  lines: [{ _id: false, item: String, size: String, qty: Number, unit: String, rate: Number, discount: String }],
-  party: String, username: String, note: String, file_id: Schema.Types.ObjectId, content_type: String, size: Number,
-  status: { type: String, default: "received", index: true },  // received -> entered | rejected
-  change_id: Schema.Types.ObjectId, staff_note: String,
-  history: [{ _id: false, at: Date, by: String, status: String, note: String }],
-}, { timestamps: true }));
-
-// What a distributor tells SNJ: a payment they made, or a damage / short-supply claim.
-// Staff check it and accept or send it back; the bridge doesn't write these into Tally.
-const Notice = mongoose.model("Notice", new Schema({
-  kind: { type: String, index: true },  // payment | claim
-  party: String, username: String, note: String,
-  amount: Number, paid_on: String, mode: String, reference: String,                      // payment
-  order: { guid: String, number: String }, item: String, qty: Number, problem: String,   // claim
-  files: [{ _id: false, file_id: Schema.Types.ObjectId, content_type: String, size: Number }],
-  status: { type: String, default: "open", index: true },  // open -> accepted | rejected
-  staff_note: String, matched_key: String,  // the Tally receipt a payment was found as
   history: [{ _id: false, at: Date, by: String, status: String, note: String }],
 }, { timestamps: true }));
 
@@ -106,42 +80,27 @@ const OpenBill = mongoose.model("OpenBill", new Schema({
   party: { type: String, index: true }, ref: String, date: String, due_date: String, amount: Number,
 }));
 
-// A distributor saying their balance is right (or not), for the year-end confirmation.
-const BalanceConfirm = mongoose.model("BalanceConfirm", new Schema({
-  party: { type: String, index: true }, username: String, as_of: String, balance: Number, agree: Boolean, note: String,
-}, { timestamps: true }));
+// For the office dashboard: every sale, purchase, receipt, payment and order as its register
+// shows it (all parties, last financial year too), and what was sold per item and day.
+const RegRow = mongoose.model("RegRow", new Schema({
+  date: { type: String, index: true }, type: String, base: String, number: String, party: String, dr: Number, cr: Number,
+}));
+const ItemDay = mongoose.model("ItemDay", new Schema({
+  date: { type: String, index: true }, party: String, item: String, unit: String, qty: Number, amount: Number,
+}));
 
-// Schemes / offers and news staff post for distributors; an offer can end on a date.
-const Post = mongoose.model("Post", new Schema({
-  kind: String, title: String, body: String, until: String, by: String,
-  file_id: Schema.Types.ObjectId, content_type: String,
-}, { timestamps: true }));
+// What the office types on the dashboard: payment follow-ups and calls, kept as the page sends them.
+const dashDocSchema = new Schema({ coll: String, id: String, json: String, by: String }, { timestamps: true });
+dashDocSchema.index({ coll: 1, id: 1 }, { unique: true });
+const DashDoc = mongoose.model("DashDoc", dashDocSchema);
 
-// Catalogue PDFs staff upload for distributors.
-const Catalogue = mongoose.model("Catalogue", new Schema({
-  title: String, file_id: Schema.Types.ObjectId, size: Number, uploaded_by: String,
-}, { timestamps: true }));
-
-// Photos and PDFs live in MongoDB's file store (GridFS), as they can be bigger than a document.
-const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: "files" });
-
-function saveFile(buffer, filename, contentType) {
-  return new Promise((resolve, reject) => {
-    const up = bucket().openUploadStream(filename, { metadata: { contentType } });
-    up.on("error", reject).on("finish", () => resolve(up.id));
-    up.end(buffer);
-  });
+// Runs one at a time, so nothing reads Tally's copy while a part of it is being swapped.
+let queue = Promise.resolve();
+function exclusive(fn) {
+  const run = queue.then(fn);
+  queue = run.catch(() => {});
+  return run;
 }
-
-function sendFile(res, id, contentType, filename) {
-  res.set({ "Content-Type": contentType, "Cache-Control": "private, max-age=86400",
-            "Content-Disposition": `inline; filename="${String(filename).replace(/[^\w. -]/g, "_")}"` });
-  bucket().openDownloadStream(id)
-    .on("error", () => (res.headersSent ? res.end() : res.status(404).json({ detail: "File not found." })))
-    .pipe(res);
-}
-
-const deleteFile = (id) => bucket().delete(id).catch(() => {});
 
 function toOrder(o) {
   return {
@@ -171,14 +130,8 @@ async function getMeta(key) {
 
 // Swap in a fresh copy from Tally. With dates, only that period is replaced (a quick
 // sync, or one month of a full copy); everything is replaced otherwise.
-// Returns the parties whose orders or deliveries changed, so their order status can be worked out again.
 async function replaceAll(orders, fulfilments, syncedAt, from, to) {
   const period = from ? { date: { $gte: from, $lte: to } } : {};
-  const touched = new Set([...orders, ...fulfilments].map((x) => x.party));
-  if (from) {
-    for (const p of await Order.distinct("party", period)) touched.add(p);
-    for (const p of await Fulfilment.distinct("party", period)) touched.add(p);
-  }
   await Order.deleteMany(period);
   await Fulfilment.deleteMany(period);
   if (orders.length) {
@@ -190,7 +143,6 @@ async function replaceAll(orders, fulfilments, syncedAt, from, to) {
   if (fulfilments.length) await Fulfilment.insertMany(fulfilments.map(toFulfilment), { ordered: false });
   await setMeta("synced_at", syncedAt);
   if (!from) await setMeta("full_synced_at", syncedAt);
-  return from ? [...touched] : null;  // null: everything was replaced
 }
 
 // A full copy has arrived month by month; drop whatever lies outside its period.
@@ -220,44 +172,22 @@ function checkPassword(password, stored) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// "  Asha  Rani " and "asha rani" are the same username.
+const cleanLogin = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+
 async function setUser(username, name, password) {
   await User.updateOne({ username: username.toLowerCase() },
     { name, pw_hash: hashPassword(password), active: true, role: "staff" }, { upsert: true });
 }
 
-// A distributor's login: their mobile number, the Tally customers they see, and a password
-// (kept as it was when none is given).
-async function setDistributor({ phone, name, parties, password, active = true }) {
-  const update = { name, parties, phone, active, role: "distributor" };
-  if (password) update.pw_hash = hashPassword(password);
-  await User.updateOne({ username: phone }, update, { upsert: true });
-}
-
-// A maker's phone login: username is their mobile, linked to their maker record. One login per
-// maker; changing the maker's mobile moves the login to the new number. Returns an error text or null.
-async function setMakerLogin({ maker, phone, name, password, active = true }) {
-  const other = await User.findOne({ username: phone, $or: [{ role: { $ne: "maker" } }, { maker: { $ne: maker } }] }).lean();
-  if (other) return other.role === "maker" ? "Another maker already signs in with this mobile" : `This mobile already signs in as ${other.role}`;
-  const old = await User.findOne({ role: "maker", maker }).lean();
-  if (!old && !password) return "Set a password for the first login";
-  const update = { username: phone, name, phone, active, role: "maker", maker };
-  if (password) update.pw_hash = hashPassword(password);
-  if (old) await User.updateOne({ _id: old._id }, update);
-  else await User.create(update);
-  return null;
-}
-
-async function makerLogin(maker) {
-  const u = await User.findOne({ role: "maker", maker }).lean();
-  return u ? { username: u.username, active: u.active !== false } : null;
-}
-
+// Office people may also sign in with the email saved for them. Usernames and emails are never shared (dashboard.js).
 async function authenticate(username, password) {
-  const user = await User.findOne({ username: username.toLowerCase().trim(), active: true }).lean();
+  const user = await User.findOne({ username, active: true }).lean()
+    || (username && await User.findOne({ email: username, role: "office", active: true }).lean());
   return user && checkPassword(password, user.pw_hash) ? user : null;
 }
 
 module.exports = {
-  Order, Fulfilment, User, Meta, Masters, Change, OrderPhoto, Notice, Post, Catalogue, AcctEntry, PartyAccount, OpenBill, BalanceConfirm, setMeta, getMeta, replaceAll, finishFull, hasFull,
-  setUser, setDistributor, setMakerLogin, makerLogin, authenticate, saveFile, sendFile, deleteFile,
+  Order, Fulfilment, User, Meta, Masters, Change, AcctEntry, PartyAccount, OpenBill, RegRow, ItemDay, DashDoc,
+  exclusive, setMeta, getMeta, replaceAll, finishFull, hasFull, setUser, cleanLogin, hashPassword, authenticate,
 };

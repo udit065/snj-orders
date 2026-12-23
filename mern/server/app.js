@@ -1,24 +1,19 @@
-// SNJ Orders website: the API for the React pages, and the bridge's /api/sync.
+// SNJ Orders website: the dashboard page (../public), its API, and what the bridge sends from Tally.
 const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
 const cookieSession = require("cookie-session");
 const db = require("./db");
-const { staffRoutes, bridgeRoutes, bridgeHints } = require("./changes");
+const { bridgeRoutes, bridgeHints } = require("./changes");
 const datamap = require("./datamap");
 const production = require("./production");
-const makers = require("./makers");
-const work = require("./work");
-const hisab = require("./hisab");
-const scorecard = require("./scorecard");
-const tracker = require("./tracker");
-const lr = require("./lr");
-const demo = require("./demo");
-const { STATUS_LABEL, withProgress, statusOf, groupByItem, listOrders, refreshProgress } = require("./orders");
-const portal = require("./portal");
-const notices = require("./notices");
-const news = require("./news");
 const accounts = require("./accounts");
+const dashboard = require("./dashboard");
+
+// Distributor and maker logins from before are kept, but there is no screen for them now.
+const OFFICE = new Set(["staff", "office"]);
+const TRIES = 8;           // wrong passwords in a row before a login has to wait
+const WAIT_MS = 5 * 60e3;
 
 function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) {
   const app = express();
@@ -28,19 +23,21 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
     maxAge: 12 * 3600 * 1000, secure: httpsOnly, sameSite: "lax", httpOnly: true,
   }));
 
-  // Each request re-reads the login, so a switched-off login or changed customers apply at once.
-  const requireLogin = async (req, res, next) => {
-    const u = req.session.user && await db.User.findOne({ username: req.session.user.username, active: true }).lean();
-    if (!u) {
+  // Changes with the password, without giving anything of it away.
+  const pwTag = (u) => crypto.createHash("sha256").update(u.pw_hash || "").digest("hex").slice(0, 16);
+
+  // Each request re-reads the login, so a switched-off login or changed permissions apply at once.
+  const signedIn = async (req, res, next) => {
+    const s = req.session.user;
+    const u = s && await db.User.findOne({ username: s.username, active: true }).lean();
+    // A new password for an office person signs them out everywhere they were signed in.
+    if (!u || !OFFICE.has(u.role) || (u.role === "office" && s.pw !== pwTag(u))) {
       req.session = null;
       return res.status(401).json({ detail: "Please sign in." });
     }
-    req.user = { username: u.username, name: u.name || u.username, role: u.role || "staff", parties: u.parties || [], maker: u.maker || null };
+    req.user = { id: u._id, username: u.username, name: u.name || u.username, role: u.role, dash: u.dash };
     next();
   };
-  const requireStaff = (req, res, next) => (req.user.role === "staff" ? next()
-    : res.status(403).json({ detail: "This page is for SNJ staff." }));
-  const synced = async () => ({ synced_at: await db.getMeta("synced_at") });
   const requireBridge = (req, res, next) => {
     const auth = Buffer.from(req.get("authorization") || "");
     const want = Buffer.from(`Bearer ${bridgeToken}`);
@@ -50,48 +47,27 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
     next();
   };
 
+  const wrong = new Map();  // username -> { n, until }
   app.post("/api/login", express.json(), async (req, res) => {
-    const { username = "", password = "" } = req.body || {};
-    const user = await db.authenticate(username, password);
-    if (!user) return res.status(401).json({ detail: "Wrong username or password." });
-    req.session.user = { username: user.username };
-    res.json({ user: { username: user.username, name: user.name || user.username, role: user.role || "staff" } });
+    const username = db.cleanLogin(req.body?.username);
+    const seen = wrong.get(username);
+    if (seen?.until > Date.now()) return res.status(429).json({ detail: "Too many wrong passwords. Try again in a few minutes." });
+    const user = await db.authenticate(username, String(req.body?.password || ""));
+    if (!user) {
+      const n = (seen?.n || 0) + 1;
+      if (wrong.size > 10000) wrong.clear();
+      wrong.set(username, n >= TRIES ? { n: 0, until: Date.now() + WAIT_MS } : { n });
+      return res.status(401).json({ detail: "Wrong username or password." });
+    }
+    wrong.delete(username);
+    if (!OFFICE.has(user.role)) return res.status(403).json({ detail: "This login has no access now. Ask the SNJ office." });
+    req.session.user = { username: user.username, ...(user.role === "office" ? { pw: pwTag(user) } : {}) };
+    res.json({ ok: true });
   });
 
   app.post("/api/logout", (req, res) => {
     req.session = null;
     res.json({ ok: true });
-  });
-
-  app.get("/api/me", requireLogin, async (req, res) => {
-    res.json({ user: req.user, ...(await synced()) });
-  });
-
-  app.get("/api/orders/:kind", requireLogin, requireStaff, async (req, res) => {
-    const { kind } = req.params;
-    if (!["sales", "purchase"].includes(kind)) return res.status(404).json({ detail: "Page not found." });
-    res.json({ ...(await listOrders(kind, req.query)), ...(await synced()) });
-  });
-
-  app.get("/api/order/:guid", requireLogin, async (req, res) => {
-    const order = await db.Order.findOne({ guid: req.params.guid }).lean();
-    // A distributor sees only their own sales orders; anything else looks like it doesn't exist.
-    const own = (o) => req.user.role === "staff" || (o.kind === "sales" && req.user.parties.includes(o.party));
-    if (!order || !own(order)) {
-      return res.status(404).json({ detail: "This order is no longer in Tally, or is older than the sync window." });
-    }
-    const lines = (await withProgress([order], { kind: order.kind, party: order.party })).get(order.guid);
-    const orderNos = [...new Set(lines.map((l) => l.order_no))];
-    const history = await db.Fulfilment.find({ kind: order.kind, party: order.party, order_no: { $in: orderNos } })
-      .sort({ date: 1, voucher: 1, item: 1, size: 1 }).lean();
-    const st = order.cancelled ? "cancelled" : statusOf(lines);
-    const { lines: _, _id, __v, ...rest } = order;
-    res.json({
-      order: { ...rest, status: st, status_label: STATUS_LABEL[st] },
-      items: groupByItem(lines),
-      history: history.map(({ date, voucher, item, size, qty }) => ({ date, voucher, item, size, qty })),
-      ...(await synced()),
-    });
   });
 
   // --- bridge endpoint: same messages as the Python website, so the bridge doesn't change ---
@@ -103,13 +79,10 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
     } else if (data.complete) {
       if (data.run === (await db.getMeta("full_run"))) {
         await db.finishFull(data.from, data.to, data.synced_at);
-        await refreshProgress();
       }
     } else if (data.orders) {
-      const parties = data.full === false
-        ? await db.replaceAll(data.orders, data.fulfilments, data.synced_at, data.from, data.to)
-        : await db.replaceAll(data.orders, data.fulfilments, data.synced_at);
-      await refreshProgress(parties);
+      if (data.full === false) await db.replaceAll(data.orders, data.fulfilments, data.synced_at, data.from, data.to);
+      else await db.replaceAll(data.orders, data.fulfilments, data.synced_at);
     }
     res.json({ orders: (data.orders || []).length, fulfilments: (data.fulfilments || []).length,
                has_full: await db.hasFull(), run: await db.getMeta("full_run"), ...(await bridgeHints()) });
@@ -119,30 +92,17 @@ function createApp({ bridgeToken = "", sessionSecret, httpsOnly = false } = {}) 
   app.use("/api/bridge", accounts.bridgeRoutes({ requireBridge }));
   app.use("/api/bridge", datamap.bridgeRoutes({ requireBridge }));
   app.use("/api/bridge", production.bridgeRoutes({ requireBridge }));
-  app.use("/api", portal.routes({ requireLogin, requireStaff }));
-  app.use("/api", notices.routes({ requireLogin, requireStaff }));
-  app.use("/api", news.routes({ requireLogin, requireStaff }));
-  app.use("/api", accounts.routes({ requireLogin, requireStaff }));
-  app.use("/api", datamap.routes({ requireLogin, requireStaff }));
-  app.use("/api", production.routes({ requireLogin, requireStaff }));
-  app.use("/api", makers.routes({ requireLogin, requireStaff }));
-  app.use("/api", work.routes({ requireLogin, requireStaff }));
-  app.use("/api", hisab.routes({ requireLogin, requireStaff }));
-  app.use("/api", scorecard.routes({ requireLogin, requireStaff }));
-  app.use("/api", tracker.routes({ requireLogin, requireStaff }));
-  app.use("/api", lr.routes({ requireLogin, requireStaff }));
-  app.use("/api", demo.routes({ requireLogin, requireStaff }));
-  app.use("/api", staffRoutes({ requireLogin, requireStaff }));
+  app.use("/api/bridge", dashboard.bridgeRoutes({ requireBridge }));
+  app.use("/api", dashboard.routes({ signedIn }));
 
   app.use("/api", (req, res) => res.status(404).json({ detail: "Page not found." }));
 
-  // The React pages, built into client/dist.
-  const dist = path.join(__dirname, "..", "client", "dist");
-  app.use(express.static(dist));
-  app.get("/{*path}", (req, res) => res.sendFile(path.join(dist, "index.html")));
+  // The page itself. Links to the screens this site had before go to the start.
+  app.use(express.static(path.join(__dirname, "..", "public")));
+  app.get("/{*path}", (req, res) => res.redirect("/"));
 
   app.use((err, req, res, next) => {  // eslint-disable-line no-unused-vars
-    console.error(err);
+    if (!err.expose) console.error(err);
     res.status(err.status || 500).json({ detail: err.expose ? err.message : "Something went wrong." });
   });
   return app;

@@ -39,8 +39,8 @@ later. Solving "direct to Tally yet fast" is a planned future piece of work.
 | Folder | What | Tests |
 |---|---|---|
 | `bridge/` | Python, standard library only. Runs every 3 min as a Windows task on the Tally server (tallyprimecloud.in, TallyPrime 7, port 9565). Reads orders/accounts, writes Sales Orders into `Test` when `allow_writes = yes`. | `python3 -m pytest -q tests` |
-| `mern/server/` | Express 5 + Mongoose 9, MongoDB Atlas M0 (db `snj`). Staff screens, distributor portal API, `/api/sync` for the bridge. | `npm test` in `mern/server` (needs `fastdl.mongodb.org` reachable for mongodb-memory-server) |
-| `mern/client/` | React 19 + Vite 8 + React Router 7. Staff app and distributor portal (Hindi switch, PWA icon). | browser check: `.claude/skills/browser-qa` |
+| `mern/server/` | Express 5 + Mongoose 9, MongoDB Atlas M0 (db `snj`). The dashboard's API (`dashboard.js`), logins, and what the bridge sends (`/api/sync`, `/api/bridge/*`). | `npm test` in `mern/server` (needs `fastdl.mongodb.org` reachable for mongodb-memory-server) |
+| `mern/public/` | The one page everyone sees: the Sachin Dashboard screens on Tally's data. `index.html` is made by `mern/tools/from-sachin.mjs`; change that script, never the file. Since 22 Dec 2026 there are no order entry, distributor or maker screens (Sidharth's choice). | browser check: `.claude/skills/browser-qa` |
 | `web/` | The first, Python (FastAPI) view-only site. Superseded by `mern/`; keep only while it is still useful. | `tests/test_end_to_end.py` |
 
 Tally gotchas: Tally answers **zero rows** when asked for a field it doesn't know, so the bridge

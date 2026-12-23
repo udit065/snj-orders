@@ -80,7 +80,8 @@ and once a night after `full_sync_hour`, and again whenever the website has lost
 
 ### Writing new orders into Tally (stage 2, with the MERN website)
 
-Approved orders from the website's New order page are written into Tally by
+The website has no New order page now, so nothing new is written into Tally. The way in is kept:
+orders waiting on the website are written into Tally by
 `bridge/writer.py`, only when `config.ini` has `allow_writes = yes`, and only into
 `write_company`. It only ever creates Sales Orders, checks names against Tally's
 masters (Tally would otherwise create new ones), re-checks every amount, and sends
@@ -103,8 +104,8 @@ holds: stock groups, items and whether they are kept by size (batch), units, god
 how many job work vouchers were entered in the last `survey_days` days, a few samples of
 them, and any BOM. For makers only (suppliers paid through job work charge ledgers such as
 "Stitching Charges", or named like job workers), it adds up charges and payments to show how
-often they're paid and whether they get advances. No customer amounts. It goes to the website's
-**Data map** page. It never runs when `company` is blank, and a failed read waits a day
+often they're paid and whether they get advances. No customer amounts. The website uses its
+stock groups for item-wise sales. It never runs when `company` is blank, and a failed read waits a day
 rather than retrying every round. To see it without sending anything:
 `python bridge.py --survey`. Copy `bridge/survey.py` to the server along with `bridge.py`.
 
@@ -119,6 +120,15 @@ requests:
   the last `quick_days_back` days, with bill references, LR / transport details and the
   bill's items;
 - once a night: the whole year again, a month at a time, from 1 April (or `accounts_from`).
+
+From the same reads it sends the office dashboard's registers (`registers.py`), for every party:
+sales, purchases, receipts, payments, returns and sales orders, plus items sold per day. Every
+half hour it also reads *Bills Payable* and suppliers' balances, and once a day every ledger with
+its group (agent), state, GSTIN, phone and address. Once this year is in, last financial year's
+registers are copied too if the company's books go back that far, and again once a week.
+
+Update the website before copying new bridge files to the server. Copy `accounts.py`,
+`bridge.py` and `registers.py` together.
 
 To see what it would send without sending anything:
 

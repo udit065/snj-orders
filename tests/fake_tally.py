@@ -15,6 +15,7 @@ REJECT_RICH = False
 IMPORTS = []          # import envelopes Tally "created"
 ACCEPT_IMPORTS = True
 COMPANIES = ["SN JAIN INDUSTRIES PVT LTD - (26-27)", "SNJ TEST"]
+BOOKS_FROM = "20260401"
 MASTERS = {
     "SNJGroups": '<GROUP NAME="Sundry Debtors"><PARENT>Current Assets</PARENT></GROUP>'
                  '<GROUP NAME="Debtors - Rajasthan"><PARENT>Sundry Debtors</PARENT></GROUP>'
@@ -51,6 +52,10 @@ class Handler(BaseHTTPRequestHandler):
             out = "<RESPONSE><LINEERROR>Only export allowed in tests</LINEERROR></RESPONSE>"
         elif "Bills Receivable" in body:
             out = open(os.path.join(HERE, "bills.xml"), encoding="utf-8").read()
+        elif "Bills Payable" in body:
+            out = open(os.path.join(HERE, "bills_payable.xml"), encoding="utf-8").read()
+        elif "SNJBooks" in body:
+            out = "<ENVELOPE>" + "".join(f'<COMPANY NAME="{c}"><BOOKSFROM>{BOOKS_FROM}</BOOKSFROM></COMPANY>' for c in COMPANIES) + "</ENVELOPE>"
         elif "SNJAccounts" in body:
             lo, hi = re.findall(r'\$\$Date:"(\d{8})"', body)
             out = vouchers_between(lo, hi, "accounts.xml")
