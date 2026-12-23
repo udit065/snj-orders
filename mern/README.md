@@ -9,7 +9,7 @@ reads from Tally. Nothing is imported by hand.
 | `tools/` | `from-sachin.mjs` makes `public/index.html` from Sachin Dashboard's page. |
 | `server/` | Express + Mongoose: logins, `dashboard.js` (tables from Tally, permissions, follow-ups), and the bridge's endpoints. |
 
-Pages: Insight, Comparison, Reports, Monthly age-wise outstanding, Payment follow-up, Users.
+Pages: Home, Insight, Comparison, Reports (with Monthly age-wise outstanding), Payment follow-up, Other Reports, Users.
 
 ## Settings (environment variables)
 
